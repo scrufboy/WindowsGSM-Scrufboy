@@ -1,0 +1,30 @@
+# First installation only. Existing installations and live game processes block this action.
+[CmdletBinding(SupportsShouldProcess)]
+param()
+$ErrorActionPreference='Stop'
+$live='<OWNER_INSTALL_ROOT>\WindowsGSM.exe'
+$stage='<OWNER_INSTALL_ROOT>\Scrufboy-20261229.pending'
+$expected='911AF52E21F85EB5CD0F0F78DB8068486478775AA19BDE265E416EEB8B6E4D9D'
+function Assert-FreeDestination {
+    if ((Get-Item -LiteralPath '<OWNER_INSTALL_ROOT>').LinkType -or
+        (Test-Path -LiteralPath $live) -or
+        (Get-Process -Name WindowsGSM,valheim_server -ErrorAction SilentlyContinue)) {
+        throw 'Destination is linked, occupied, or in use. No replacement permitted.'
+    }
+}
+Assert-FreeDestination
+if (!( $PSCmdlet.ShouldProcess($live,'Install Scrufboy LWC Game Server Manager') )) {return}
+& (Join-Path $PSScriptRoot 'Build-Scrufboy.ps1')
+$python = "<OWNER_PYTHON_EXE>"
+
+Assert-FreeDestination
+if (Test-Path -LiteralPath $stage) {throw 'Unexpected staging file.'}
+& $python -B (Join-Path $PSScriptRoot 'Scrufboy-Package.py') stage-first-install
+if ($LASTEXITCODE -ne 0) {throw 'Build failed. No installation.'}
+if ((Get-Item -LiteralPath $stage).LinkType -or (Get-FileHash -LiteralPath $stage).Hash -ne $expected) {throw 'Unverified output'}
+Assert-FreeDestination
+[IO.File]::Move($stage,$live)
+(Get-Item -LiteralPath $live).IsReadOnly=$true
+& $python -B (Join-Path $PSScriptRoot 'Scrufboy-Package.py') verify-installed
+if ($LASTEXITCODE -ne 0) {throw 'Installed file verification failed.'}
+'Installed the verified Scrufboy manager. No process was started.'

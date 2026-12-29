@@ -1,0 +1,49 @@
+PASS 1 inactive config ignored
+PASS 2 installed mod detected
+PASS 3 mod changed only requested digits
+PASS 4 same value is a no-op
+PASS 5 concurrent update protected
+PASS 6 duplicate mod settings rejected
+PASS 7 owner control initialization preserved
+PASS 8 tray Exit and settings installed
+PASS 9 right click leaves visibility unchanged
+PASS 10 show and activate hidden owner
+PASS 11 raise visible inactive owner
+PASS 12 active tray toggle hides
+PASS 13 minimized window is restored
+PASS 14 minimize hides without activating
+PASS 15 X cancels close and hides
+PASS 16 tray exit delegates to owner's confirmation
+PASS 17 X setting off delegates to owner
+PASS 18 confirmed exit is not cancelled
+PASS 19 stopped server 1
+PASS 20 reported capacity independent
+PASS 21 editor shows selected capacity
+PASS 22 only selected record changed
+PASS 23 query refresh keeps edited capacity
+PASS 24 reject invalid capacity
+PASS 25 reject invalid capacity
+PASS 26 reject invalid capacity
+PASS 27 reject invalid capacity
+PASS 28 reject invalid capacity
+PASS 29 reject invalid capacity
+PASS 30 reject invalid capacity
+PASS 31 reject invalid capacity
+PASS 32 unknown query stays unknown
+PASS 33 unknown query stays unknown
+PASS 34 unknown query stays unknown
+PASS 35 unknown query stays unknown
+PASS 36 unknown query stays unknown
+PASS 37 unknown query stays unknown
+PASS 38 scheduled 6 AM occurrence
+PASS 39 scheduler cleanup
+PASS 40 restart waits for backup
+PASS 41 restart resumed after archive
+PASS 42 one backup per restart
+PASS 43 disabled setting honored
+PASS 44 unclean stop skipped
+PASS 45 ordinary stop remains with existing owner handler
+PASS 46 still-running server never archived
+PASS 47 backup exception restores restart state
+PASS 48 backup failure logged
+Passed 48 checks.

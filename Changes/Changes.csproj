@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows8.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <OutputType>Library</OutputType>
+    <AssemblyName>ScrufboyChanges</AssemblyName>
+    <DebugType>none</DebugType>
+    <Optimize>false</Optimize>
+    <NoWarn>CS0649;CS0169</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="MahApps.Metro"><HintPath>$(ScrufboyFramework)\MahApps.Metro.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="ControlzEx"><HintPath>$(ScrufboyFramework)\ControlzEx.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="NCrontab.Signed"><HintPath>$(ScrufboyFramework)\NCrontab.Signed.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

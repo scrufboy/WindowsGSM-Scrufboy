@@ -1,0 +1,113 @@
+"""Scrufboy single-file release. Verify without writes by default.
+Uses the authenticated LWC host only. Does not accept another executable path.
+"""
+import sys, hashlib, struct, mmap, json, os
+from pathlib import Path
+root=Path(__file__).resolve().parent
+installed=Path(r'<OWNER_INSTALL_ROOT>\WindowsGSM.exe')
+release=root/'Release'
+pending=installed.with_name('Scrufboy-20261229.pending')
+baseline='F9D3D985ED54CDA789305D6ADD3C8C27900CA874A433E3D9B6D415D667F31BB6'
+ownerModule='3F5440FD9F7E58D0DC519E75DBBE7D7E1BA0711A3725D861484823DD55045E4D'
+approvedModule='4BFAE8EF5658D1A02500E4FAE9746DB9475D383E95FC925161C64F3561DBBE3B'
+approvedRelease='911AF52E21F85EB5CD0F0F78DB8068486478775AA19BDE265E416EEB8B6E4D9D'
+def require(condition, why):
+    if not condition: raise SystemExit(why)
+def digest(b):
+    return hashlib.sha256(b).hexdigest().upper()
+def filehash(p):
+    with p.open('rb') as s: return hashlib.file_digest(s,'sha256').hexdigest().upper()
+def readstr(s):
+    n=0
+    for shift in range(0,35,7):
+        b=s.read_byte()
+        n|=(b&127)<<shift
+        if b<128:break
+    else: raise SystemExit('Bad manifest')
+    require(n<8192,'Bad string length')
+    return s.read(n)
+def parse(s):
+    magic=bytes.fromhex('8b1202b96a612038727b930214d7a03213f5b9e6efae3318ee3b2dce24b36aae')
+    marker=s.find(magic,0)-8
+    require(marker>0,'Missing .NET host')
+    header=struct.unpack_from('<Q',s,marker)[0]
+    s.seek(header)
+    start=s.read(12)
+    version,minor,total=struct.unpack('<iii',start)
+    require(version==6 and total==472,'Wrong release layout')
+    identifier=readstr(s)
+    options=s.read(40)
+    entries=[]
+    for k in range(total):
+        addr,size,compressed,kind=struct.unpack('<QQQB',s.read(25))
+        n=s.tell()
+        name=readstr(s)
+        require(addr>marker and addr+(compressed or size)<=header,'Bad bundle entry')
+        entries.append((name,addr,size,compressed,kind,s[n:s.tell()]))
+    require(s.tell()==len(s),'Unexpected trailing bytes')
+    mains=[r for r in entries if r[0]==b'WindowsGSM.dll']
+    require(len(mains)==1 and mains[0][3]==0 and mains[0][1]+mains[0][2]==header,'Not the LWC module slot')
+    base=mains[0][1]
+    require(all(r[0]==b'WindowsGSM.dll' or r[1]+(r[3] or r[2])<=base for r in entries),'Unexpected overlap')
+    return marker,base,start,options,entries,identifier
+def package(s,parts,module,label,output=None):
+    marker,base,start,flags,entries,_=parts
+    identity=(label+digest(module)[:32]).encode('ascii')
+    checksum=hashlib.sha256()
+    def write(b):
+        checksum.update(b)
+        if output is not None:output.write(b)
+    write(s[:marker])
+    write(struct.pack('<Q',base+len(module)))
+    for pos in range(marker+8,base,1048576):write(s[pos:min(base,pos+1048576)])
+    write(module)
+    write(start+bytes([len(identity)])+identity+flags)
+    for name,addr,size,compressed,kind,suffix in entries:
+        if name==b'WindowsGSM.dll': addr,size,compressed=base,len(module),0
+        write(struct.pack('<QQQB',addr,size,compressed,kind)+suffix)
+    return checksum.hexdigest().upper()
+def check_output(path,template,parts,original,owned):
+    require(filehash(path)==approvedRelease,'Wrong installed or staged hash')
+    with path.open('rb') as stream,mmap.mmap(stream.fileno(),0,access=mmap.ACCESS_READ) as candidate:
+        test=parse(candidate)
+        require(test[:4]==parts[:4] and test[5]==('Scrufboy_'+approvedModule[:32]).encode(),'Wrong release identity')
+        for old,new in zip(parts[4],test[4]):
+            if old[0]==b'WindowsGSM.dll':
+                require(new[0]==old[0] and candidate[new[1]:new[1]+new[2]]==owned,'Wrong application module')
+            else:
+                require(old==new,'Manifest mismatch')
+                _,a,size,z,_,_=old
+                require(template[a:a+(z or size)]==candidate[a:a+(z or size)],'Runtime entry changed')
+        require(package(candidate,test,original,'LwcBackup_')==baseline,'Failed baseline reproduction')
+        print('Scrufboy DLL verified in package. Native shell and all runtime assets unchanged.')
+
+def main():
+    cmd=sys.argv[1:] or ['verify']
+    require(cmd in (['verify'],['stage-first-install'],['verify-installed']),'Invalid mode')
+    original=(root/'Base'/'Scrufboy-20261201.module').read_bytes()
+    owned=(release/'WindowsGSM.dll').read_bytes()
+    require(digest(original)==ownerModule and digest(owned)==approvedModule,'DLL hash mismatch')
+    runtime=root/'Base'/'Scrufboy.runtime'
+    signature=b'Scrufboy LWC runtime v1\0'
+    require(filehash(runtime)=='61C57FCD60C3F4FB956DBC8BD94CEB3C838D0DCC9650A1FC501A97B335AFAB18','Unexpected runtime')
+    # A build has no dependency on an installed EXE. The template's main module slot is empty.
+    with runtime.open('rb') as source,mmap.mmap(-1,runtime.stat().st_size-len(signature)) as s:
+        require(source.read(len(signature))==signature,'Invalid host data')
+        while block:=source.read(1048576):s.write(block)
+        parts=parse(s)
+        require(parts[5]==b'' and [r[2] for r in parts[4] if r[0]==b'WindowsGSM.dll']==[0],'Unexpected app data in runtime')
+        require(package(s,parts,original,'LwcBackup_')==baseline,'LWC launcher or one of 471 dependencies changed')
+        expected=package(s,parts,owned,'Scrufboy_')
+        require(expected==approvedRelease,'New release not approved')
+        print('December identity proved. All 471 other files and original native resources preserved.')
+        print('Scrufboy SHA256',expected)
+        if cmd==['verify']:return
+        if cmd==['stage-first-install']:
+            require(not os.path.lexists(installed),'Installation already present. Refusing to overwrite.')
+            with pending.open('xb') as dst:
+                require(package(s,parts,owned,'Scrufboy_',dst)==expected,'Staging error')
+                dst.flush();os.fsync(dst.fileno())
+            checked=pending
+        else:checked=installed
+        check_output(checked,s,parts,original,owned)
+if __name__=='__main__':main()

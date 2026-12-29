@@ -1,0 +1,102 @@
+// The verified Scrufboy module is the sole base. Never run or publish a manager EXE here.
+using Mono.Cecil;
+using System.Security.Cryptography;
+using System.Text;
+
+var work = Path.GetFullPath(@"<OWNER_BUILD_ROOT>");
+var baseline=Path.Combine(work,"Base");
+
+string module=Path.Combine(baseline,"Scrufboy-20261201.module");
+string changes=Path.Combine(work,@"Changes\bin\Release\net8.0-windows8.0\ScrufboyChanges.dll");
+string Hash(string path){using var input=File.OpenRead(path);return Convert.ToHexString(SHA256.HashData(input));}
+void Require(bool ok,string what){if(!ok)throw new InvalidDataException(what);}
+
+Require(Hash(module)=="3F5440FD9F7E58D0DC519E75DBBE7D7E1BA0711A3725D861484823DD55045E4D","Original module changed");
+Require(Hash(Path.Combine(AppContext.BaseDirectory,"Mono.Cecil.dll"))=="7AE470288FFF4A402899C254D0A76CEFEF55877F5C54F96E83C797CC5BB6E2F6","Compiler library changed");
+using var resolver=new DefaultAssemblyResolver();
+
+resolver.AddSearchDirectory(baseline);
+resolver.AddSearchDirectory(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory());
+resolver.AddSearchDirectory(Path.Combine(Environment.GetEnvironmentVariable("DOTNET_ROOT")!,"shared","Microsoft.WindowsDesktop.App","8.0.34"));
+using var target=ModuleDefinition.ReadModule(module,new ReaderParameters{AssemblyResolver=resolver});
+var originalTypes=target.GetTypes().Select(t=>t.FullName).ToHashSet();
+var originalMembers=target.GetTypes().SelectMany(t=>t.Methods).Select(m=>m.FullName).ToHashSet();
+var originalFields=target.GetTypes().SelectMany(t=>t.Fields).Select(f=>f.FullName).ToHashSet();
+var originalResources=target.Resources.OfType<EmbeddedResource>().ToDictionary(r=>r.Name,r=>Convert.ToHexString(SHA256.HashData(r.GetResourceData())));
+var originalRefs=target.AssemblyReferences.Select(r=>r.Name).ToHashSet();
+Require(originalResources.Count>0 && originalResources.Keys.Any(s=>s.EndsWith(".g.resources")),"Original artwork is missing");
+var baselineMemberNames = new HashSet<string>(target.GetMemberReferences().Select(m=>m.FullName));
+var id=target.Mvid;
+BackupTransplant.Apply(target,changes);
+var forkType=new TypeReference("System.Reflection","AssemblyMetadataAttribute",target,target.TypeSystem.CoreLibrary);
+var forkCtor=new MethodReference(".ctor",target.TypeSystem.Void,forkType){HasThis=true};
+forkCtor.Parameters.Add(new ParameterDefinition(target.TypeSystem.String));
+forkCtor.Parameters.Add(new ParameterDefinition(target.TypeSystem.String));
+var fork=new CustomAttribute(forkCtor);
+fork.ConstructorArguments.Add(new CustomAttributeArgument(target.TypeSystem.String,"Fork"));
+fork.ConstructorArguments.Add(new CustomAttributeArgument(target.TypeSystem.String,"Scrufboy"));
+target.Assembly.CustomAttributes.Add(fork);
+// Cecil can register the source assembly temporarily while importing generic
+// framework member signatures. Only discard an unused compile-time reference.
+var facade=target.AssemblyReferences.SingleOrDefault(a=>a.Name=="ScrufboyChanges");
+if(facade!=null)
+{
+    using var verify=new MemoryStream();
+    target.Write(verify,new WriterParameters{Timestamp=0});
+    verify.Position=0;
+    using var checkedModule=ModuleDefinition.ReadModule(verify);
+    Require(!checkedModule.GetTypeReferences().Any(t=>t.Scope?.Name=="ScrufboyChanges"),"Unresolved compile-time type");
+    Require(!checkedModule.GetMemberReferences().Any(m=>m.DeclaringType?.Scope?.Name=="ScrufboyChanges"),"Unresolved compile-time member");
+    target.AssemblyReferences.Remove(facade);
+}
+using var memory=new MemoryStream();
+target.Write(memory,new WriterParameters{Timestamp=0});
+memory.Position=0;
+using var result=ModuleDefinition.ReadModule(memory,new ReaderParameters{AssemblyResolver=resolver});
+Require(result.Assembly.CustomAttributes.Any(a=>a.AttributeType.Name=="AssemblyMetadataAttribute" &&
+  a.ConstructorArguments[0].Value.ToString()=="Fork" && a.ConstructorArguments[1].Value.ToString()=="Scrufboy"),"Missing owner metadata");
+var all=result.GetTypes().ToArray();
+Require(result.Mvid==id && originalTypes.IsSubsetOf(all.Select(t=>t.FullName)),"An original type was lost");
+Require(originalMembers.IsSubsetOf(all.SelectMany(t=>t.Methods).Select(m=>m.FullName)),"An original member was lost");
+Require(originalFields.IsSubsetOf(all.SelectMany(t=>t.Fields).Select(f=>f.FullName)),"An original field was lost");
+var extras=result.AssemblyReferences.Where(a=>!originalRefs.Contains(a.Name)).Select(a=>a.Name).ToArray();
+if(extras.Length>0) {
+ Console.WriteLine("Additional assembly names: "+string.Join(", ",extras));
+ foreach(var tref in result.GetTypeReferences().Where(t=>extras.Contains(t.Scope?.Name))) Console.WriteLine("Unexpected reference "+tref.FullName);
+ Environment.ExitCode=1;return;
+}
+var art=result.Resources.OfType<EmbeddedResource>().ToArray();
+Require(art.Length==originalResources.Count,"Resource count changed");
+foreach (var r in art)
+ Require(originalResources[r.Name]==Convert.ToHexString(SHA256.HashData(r.GetResourceData())),"Resource mismatch "+r.Name);
+// Resolve the new method and field references against the actual runtime DLLs.
+var refs = result.GetMemberReferences().Where(m=>!baselineMemberNames.Contains(m.FullName)).ToArray();
+var unresolved = new List<string>();
+foreach (var member in refs)
+{
+    if (member.DeclaringType is ArrayType) continue;
+    try { if(member.Resolve()==null) unresolved.Add(member.FullName); }
+    catch(Exception error) { unresolved.Add(member.FullName+" "+error.GetType().Name); }
+}
+if(unresolved.Count>0) {
+  foreach(var issue in unresolved.Take(18)) Console.Error.WriteLine(issue);
+  throw new InvalidDataException("Unresolved references: "+unresolved.Count);
+}
+Console.WriteLine($"Resolved {refs.Length} new member references using the owner's dependencies.");
+var window=result.GetType("WindowsGSM.MainWindow");
+Require(window.Fields.Count(f=>f.Name=="MahAppSwitch_LwcTheme")==1,"Missing LWC theme");
+Require(window.Fields.Count(f=>f.Name=="scrufUi")==1,"Missing new controls");
+Require(window.Methods.Count(m=>m.Name.StartsWith("Prior_"))==5,"Missing owner implementation");
+Require(result.GetType("WindowsGSM.Functions.CrontabManager").Methods.Any(m=>m.Name=="Prior_MainLoop"),"Missing owner scheduler");
+Console.WriteLine($"Preserved {originalTypes.Count} existing types, {originalMembers.Count} methods, {originalFields.Count} fields and {art.Length} byte-matched resources.");
+Console.WriteLine("No new runtime dependencies. No manager launched or written.");
+Console.WriteLine("Change library SHA256 "+Hash(changes));
+var bytes=memory.ToArray();
+string candidate=Convert.ToHexString(SHA256.HashData(bytes));
+Console.WriteLine("Scrufboy DLL SHA256 "+candidate);
+string dest=Path.Combine(work,"Release","WindowsGSM.dll");
+Require(candidate=="4BFAE8EF5658D1A02500E4FAE9746DB9475D383E95FC925161C64F3561DBBE3B","Release DLL does not match the approved Scrufboy build");
+Require(!File.Exists(dest) || Hash(dest)==candidate,"A different reviewed DLL exists. Preserve it until the changes are reviewed.");
+if (!File.Exists(dest))File.WriteAllBytes(dest,bytes);
+Require(Hash(dest)==candidate,"DLL write failed");
+Console.WriteLine("Verified Scrufboy release library.");

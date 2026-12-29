@@ -1,0 +1,6 @@
+"""Reproduce both release hashes using the repository inputs alone."""
+import runpy
+from pathlib import Path
+import sys
+if len(sys.argv)!=1:raise SystemExit("Read-only verification does not accept arguments")
+runpy.run_path(str(Path(__file__).resolve().parents[1]/"Scrufboy-Package.py"),run_name="__main__")
