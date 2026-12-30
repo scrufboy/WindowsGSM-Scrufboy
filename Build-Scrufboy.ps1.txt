@@ -37,7 +37,7 @@ function Invoke-CheckedBuildStep([string]$Program,[string[]]$Parameters) {
   if ($LASTEXITCODE -ne 0){throw "Release check failed ($LASTEXITCODE)"}
 }
 function Invoke-DotNet10Check([string]$CandidateDigest) {
-  # Only the .NET 8 linker may produce a candidate. This path never links or packages.
+  # Keep the .NET 10 experiment separate from the .NET 8 candidate and release.
   $candidateFile=Join-Path $PSScriptRoot "Changes\obj\Candidate\WindowsGSM.candidate-$CandidateDigest.dll"
   if ($CandidateDigest -cnotmatch '^[A-F0-9]{64}$' -or (Get-FileHash -LiteralPath $candidateFile).Hash -cne $CandidateDigest) {
     throw 'Missing verified candidate for the .NET 10 check.'
@@ -50,7 +50,9 @@ function Invoke-DotNet10Check([string]$CandidateDigest) {
   try {
     $env:DOTNET_ROOT=$root10
     $env:DOTNET_CLI_HOME=Join-Path $work 'cli'
-    $env:NUGET_PACKAGES=Join-Path $work 'packages'
+    # Keep satellite assembly paths below the classic 260-character Windows limit.
+    $env:NUGET_PACKAGES=Join-Path $PSScriptRoot ('Changes\obj\p-'+[Guid]::NewGuid().ToString('N').Substring(0,16))
+    New-Item -ItemType Directory -Path $env:NUGET_PACKAGES | Out-Null
     if ((& $host10 --version) -cne '10.0.405') {throw 'Expected the side-by-side .NET SDK 10.0.405.'}
     foreach ($runtime in 'Microsoft.NETCore.App','Microsoft.WindowsDesktop.App') {
       if (!(Test-Path -LiteralPath "$root10\shared\$runtime\10.0.16" -PathType Container)) {
@@ -60,13 +62,30 @@ function Invoke-DotNet10Check([string]$CandidateDigest) {
     '.NET 10 compatibility check using SDK 10.0.405. Isolated output: '+$work
     $flags=$cliFlags+@('-p:ScrufboyUpgrade=true','-p:DefineConstants=SCRUFBOY_UPGRADE%3BSCRUFBOY_RUNTIME10',
       '-p:ScrufboyRuntime10=true','-p:AppendTargetFrameworkToOutputPath=false')
-    foreach ($project in 'Changes','Verification','Validation') {
+    foreach ($project in 'Changes','Verification','Validation','ReleaseCheck') {
       $out=Join-Path $work $project
       $obj=Join-Path $work "obj\$project"
       Invoke-CheckedBuildStep $host10 (@('build',".\$project\$project.csproj",'--configfile',"$PSScriptRoot\NuGet.Config")+
         $flags+@("-p:OutputPath=$out/","-p:IntermediateOutputPath=$obj/build/","-p:MSBuildProjectExtensionsPath=$obj/"))
       if ($project -eq 'Changes') {
-        '.NET 10 unlinked change library SHA256 '+(Get-FileHash -LiteralPath "$out\ScrufboyChanges.dll").Hash
+        $overlay=(Get-FileHash -LiteralPath "$out\ScrufboyChanges.dll").Hash
+        ".NET 10 change library SHA256 $overlay"
+      } elseif ($project -eq 'ReleaseCheck') {
+        $linked=Invoke-CheckedBuildStep $host10 @("$out\ReleaseCheck.dll",$overlay)
+        $linked
+        $proof=@($linked | Where-Object {$_ -cmatch '^Checked experimental overlay [A-F0-9]{64}$'})
+        if ($proof.Count -ne 1) {throw 'Missing verified .NET 10 overlay link.'}
+        $linkedDigest=$proof[0].Split(' ')[-1]
+        $linkedFile=Join-Path $work "WindowsGSM.overlay10-$linkedDigest.dll"
+        if ((Get-FileHash -LiteralPath $linkedFile).Hash -cne $linkedDigest) {throw 'Overlay link changed.'}
+        $validation=Invoke-CheckedBuildStep $host10 @("$work\Validation\Validation.dll",$linkedDigest,'--overlay10')
+        $validation
+        if (!($validation -cmatch '^\.NET 10\.0\.16 x64 matched the owner module ID, ') -or
+            !($validation -cmatch '^CLR prepared [1-9][0-9]+ linked methods\.') -or
+            (Get-FileHash -LiteralPath $linkedFile).Hash -cne $linkedDigest -or
+            (Get-FileHash -LiteralPath "$work\Changes\ScrufboyChanges.dll").Hash -cne $overlay) {
+          throw 'Missing runtime evidence or altered .NET 10 overlay.'
+        }
       } else {
         if ($project -eq 'Verification') {
           $report=Invoke-CheckedBuildStep $host10 @("$out\Verification.dll")
@@ -79,7 +98,30 @@ function Invoke-DotNet10Check([string]$CandidateDigest) {
         if (!($report -cmatch $runtimeProof)) {throw "Missing .NET 10 runtime evidence from $project."}
       }
     }
+    # Prove the signed offline runtime packs with the existing WPF test double.
+    # No production application is published, launched or repackaged here.
+    Invoke-CheckedBuildStep $python @('-B','.\Changes\Upgrade\RuntimeInventory.py')
+    $feed=Join-Path (Split-Path -Parent $root10) 'RuntimePacks\10.0.16'
+    $aspPack=Join-Path $feed 'microsoft.aspnetcore.app.runtime.win-x64.10.0.16.nupkg'
+    if ((Get-FileHash -LiteralPath $aspPack -Algorithm SHA512).Hash -cne '08C7076496A032763811B821B16DC65E81A3E4D55BC6A12928045258F5E7168C99028806AC7B136F474947A8B0244524874D82E43AA1A8DBB5ADBD68679EB99F') {
+      throw 'Unexpected SDK restore pack'
+    }
+    $fixture=Join-Path $work 'Fixture'
+    $fixtureObj=Join-Path $work 'obj\Fixture'
+    $fixtureOut=Join-Path $work 'FixtureBuild'
+    Invoke-CheckedBuildStep $host10 (@('publish','.\Verification\Verification.csproj','-c','Release','--disable-build-servers',
+      "-p:RestoreConfigFile=$PSScriptRoot\NuGet.Config","-p:RestoreSources=$feed",'-r','win-x64','--self-contained','true',
+      '-p:UseAppHost=true','-p:RuntimeFrameworkVersion=10.0.16','-p:ScrufboyUpgrade=true','-p:ScrufboyRuntime10=true',
+      '-p:DefineConstants=SCRUFBOY_UPGRADE%3BSCRUFBOY_RUNTIME10','-p:UseSharedCompilation=false','-p:NuGetAudit=false',
+      '-p:PublishSingleFile=false','-p:PublishTrimmed=false','-m:1','-v:q',"-p:OutputPath=$fixtureOut/",
+      "-p:PublishDir=$fixture/","-p:IntermediateOutputPath=$fixtureObj/build/","-p:MSBuildProjectExtensionsPath=$fixtureObj/"))
+    $proof=Invoke-CheckedBuildStep "$fixture\Verification.exe" @()
+    if (!($proof -cmatch '^Verified self-contained Core, WPF and Windows Forms\.$') -or
+        !($proof -cmatch '^Windows Desktop fixtures on \.NET 10\.0\.16$') -or
+        !($proof -cmatch '^Passed 73 checks\.$')) {throw 'Missing self-contained fixture evidence.'}
+    $proof | Where-Object {$_ -cmatch '^(Verified |Windows Desktop|Passed )'}
     if ((Get-FileHash -LiteralPath $candidateFile).Hash -cne $CandidateDigest) {throw 'Candidate changed during the .NET 10 check.'}
+    "Experimental .NET 10 overlay linked and CLR checked. SHA256 $linkedDigest"
     ".NET 10 offline compatibility checks passed for unchanged .NET 8 candidate $CandidateDigest. No host migration or install."
   } finally {
     foreach ($entry in $prior.GetEnumerator()) { [Environment]::SetEnvironmentVariable($entry.Key,$entry.Value,'Process') }
@@ -119,7 +161,8 @@ try {
         Invoke-CheckedBuildStep $dotnet @("$out\$project.dll")
       }
     }
-    "Candidate passed offline checks only. Not packaged or installed. SHA256 $digest"
+    Invoke-CheckedBuildStep $python @('-B','.\Changes\Upgrade\VerifyBundle.py',$digest)
+    "Candidate verified offline. No executable written or installed. SHA256 $digest"
     if ($DotNet10Check) {Invoke-DotNet10Check $digest}
   }
 } finally {Pop-Location}

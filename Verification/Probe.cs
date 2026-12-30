@@ -83,6 +83,21 @@ namespace WindowsGSM
 #if SCRUFBOY_RUNTIME10
                 if(Environment.Version!=new Version(10,0,16) || !Environment.Is64BitProcess || typeof(Window).Assembly.GetName().Version?.Major!=10)
                     throw new Exception("Expected the isolated .NET 10.0.16 Windows Desktop runtime.");
+                if (string.Equals(Path.GetFileName(Environment.ProcessPath), "Verification.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    // The process fixture below invokes its own host with --version.
+                    // A self-contained apphost enters Main again, unlike the SDK muxer.
+                    var command = Environment.GetCommandLineArgs();
+                    if (command.Length == 2 && command[1] == "--version") return 0;
+                    foreach (var component in new[] { typeof(object).Assembly, typeof(Window).Assembly, typeof(Forms.Control).Assembly })
+                    {
+                        if (component.GetName().Version?.Major != 10 ||
+                            !string.Equals(Path.GetDirectoryName(component.Location),
+                                Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase))
+                            throw new Exception("The fixture did not load its own Windows runtime.");
+                    }
+                    Console.WriteLine("Verified self-contained Core, WPF and Windows Forms.");
+                }
                 Console.WriteLine("Windows Desktop fixtures on .NET "+Environment.Version);
 #endif
                 using var helper=Process.Start(new ProcessStartInfo {FileName=Environment.ProcessPath,Arguments="--version",UseShellExecute=false,CreateNoWindow=true});
@@ -115,6 +130,7 @@ namespace WindowsGSM
 #if SCRUFBOY_UPGRADE
                 MainWindow.CheckCapacityRecovery();
                 test.CheckRestartOwnership(helper);
+                test.VerifyArchiveHealth();
 #endif
                 Console.WriteLine("Passed "+Count+" checks.");
                 return 0;

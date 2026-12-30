@@ -353,24 +353,14 @@ namespace WindowsGSM
                         if (!string.IsNullOrWhiteSpace(value)) path = Environment.ExpandEnvironmentVariables(value);
                     }
                 }
-                FileInfo last = null;
 #if SCRUFBOY_UPGRADE
-                var directory = new DirectoryInfo(path);
-                try
-                {
-                    foreach (var file in directory.EnumerateFiles("WGSM-Backup-Server-"+id+"-*.zip"))
-                        if (file.Length > 0 && (last == null || file.LastWriteTimeUtc > last.LastWriteTimeUtc)) last = file;
-                }
-                catch (DirectoryNotFoundException) { message.AppendLine("Backup folder does not exist."); return; }
+                DescribeArchiveHealth(new DirectoryInfo(path), id, message);
 #else
+                FileInfo last = null;
                 var directory = new DirectoryInfo(path);
                 if (directory.Exists)
                     foreach (var file in directory.EnumerateFiles("WGSM-Backup-Server-"+id+"-*.zip"))
                         if (last == null || file.LastWriteTimeUtc > last.LastWriteTimeUtc) last = file;
-#endif
-#if SCRUFBOY_UPGRADE
-                message.AppendLine(last == null ? "No nonempty backup ZIP found." : "Latest file (contents unchecked)    " + last.Name + "    " + last.LastWriteTime.ToString("g"));
-#else
                 message.AppendLine(last == null ? "No backup ZIP found." : "Latest ZIP    " + last.Name + "    " + last.LastWriteTime.ToString("g"));
 #endif
             }

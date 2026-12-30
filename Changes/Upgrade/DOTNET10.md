@@ -10,23 +10,26 @@ The [owner build](../../README.md#reading-the-source) is required. The reviewed 
 .\Build-Scrufboy.ps1 -DotNet10Check
 ```
 
-The command runs the release and [candidate](REVIEW.md) checks with SDK 8.0.428 first. Only the .NET 8 linker produces the candidate. The additional check uses [Microsoft’s Windows-specific target framework](https://learn.microsoft.com/en-us/dotnet/standard/frameworks) `net10.0-windows` for the change library, fixtures and validator. Restore uses local framework packs with package sources cleared. The extra compiler outputs, CLI home and intermediate files stay under a unique ignored `Changes/obj/DotNet10Check-*` directory. The ordinary build and `-Candidate` still target .NET 8.
+The SDK also needs the signed win-x64 runtime packs for Microsoft.NETCore.App, Microsoft.WindowsDesktop.App and Microsoft.AspNetCore.App at 10.0.16 in a separate offline RuntimePacks/10.0.16 folder beside the two SDK folders. The script uses only local sources. The ASP.NET pack satisfies an SDK restore dependency for the fixture. The desktop application does not acquire an HTTP server.
 
-## Evidence from the local Windows x64 run
+## What the build checks
 
-| Stage | Observed |
+The ordinary build reproduces the approved release first. The optional build compiles the upgrade sources on .NET 8 and then targets the same changes at net10.0-windows. Both link against the owner’s December module. The original module stays untouched. All .NET 10 output is isolated under an ignored build directory.
+
+| Check | Verified result |
 | --- | --- |
-| Approved .NET 8 release | 48 checks passed, 46 linked methods prepared. The complete executable, release DLL, native resources and all 471 other packaged files matched. |
-| .NET 8 candidate | 60 counted checks passed. The linker resolved 66 new member references and preserved 950 original types, 3,852 methods, 6,394 fields and all 31 embedded resources. The CLR prepared 73 linked methods. |
-| .NET 10 change library | The upgrade sources compiled with zero warnings and zero errors. The standalone library SHA-256 was `BDF89157970EC810E3C9DD4C1BB1B304E8360DB85048E2B80D5501E62CD95E5E`. |
-| .NET 10 verification | 60 counted checks passed using simulated manager controls and private fixtures. The fixture reported Windows Desktop on .NET 10.0.16. |
-| .NET 10 validation | CLR 10.0.16 x64 prepared the same 73 linked methods. The metadata check matched the owner module ID, all 74 assembly reference names and all 31 resource hashes. |
+| Approved release | 48 checks passed. The CLR prepared 46 methods. Both installed and release hashes matched. |
+| .NET 8 core update | 73 checks passed. A memory-only package preserved 471 other entries and reproduced the approved release byte for byte on round trip. |
+| .NET 10 link | 17 exact framework identity changes matched both runtime sets. The remaining 57 identity rows were unchanged. The verifier resolved 70 new members and 1,541 existing references in the upgraded scopes. |
+| .NET 10 runtime | All 73 fixture checks passed. The CLR bound all 17 selected references and prepared 75 linked methods. The owner module ID, all 74 reference names and all 31 embedded resources matched. |
+| Self-contained win-x64 test | The published WPF fixture loaded its own Core, Windows Forms and WPF assemblies from the offline runtime packs and passed 73 checks. The application host remains separate. |
+| Linked .NET 10 DLL SHA-256 | `4A86C987A14D328E8834EB501879F848FD06B316FEE0DBCC9DF27F0F723405E5` |
 
-The candidate SHA-256 was `9CBD8813EE11CCBEA03591F2403481DD196168CFD9F5C216A5E5938FABDF1755` before and after the additional check. The .NET 10 change library remained separate. The check neither linked it into the owner module nor replaced any bundled file. The original release DLL and installed executable matched the approved hashes.
+The [inventory](RuntimeInventory.py) validates the release metadata and Microsoft pack manifests. Eight files from existing dependency packages overlap the newer runtime. They cover CodeDom, configuration, event logging and its messages, data protection, pipelines, text encoding and JSON. Of the 205 packaged compile references, 202 match SDK reference filenames. Interop.NetFwTypeLib, System.Linq.Async and System.Management need individual handling. Names alone cannot establish binary or plugin compatibility.
 
-## Before migrating the manager
+## Remaining release checks
 
-1. Obtain owner-approved, rebuildable host inputs and a matching offline .NET 10 Windows Desktop packaging toolchain. Keep the existing host and its runtime together until a separate candidate has been reviewed.
-2. Check every dependency, including native files and WPF resource loading. Preserve the owner’s artwork and plugin contracts. Compare actual dependency identities and file hashes. A reference-name match alone cannot establish compatibility.
-3. Test a separate authorized candidate with synthetic settings. Exercise startup, tray activation, UI, plugin loading, scheduler timing, stop, backup, restore and relaunch. Preparing methods exercises the CLR loader and compiler without running manager logic.
-4. Review a reproducible package and its manifest with the owner. Deployment requires separate authorization.
+1. Preserve the owner’s native resources when preparing a new approved host. Resolve the eight conflicts deliberately, preserve plugin compiler references, regenerate dependency and runtime metadata, and compare every output to a reviewed manifest.
+2. The old runtime configuration enables a [serialization switch removed in modern .NET](https://learn.microsoft.com/en-us/dotnet/core/compatibility/serialization/9.0/binaryformatter-removal). Exercise settings and plugins with supported serializers. Do not enable unsafe deserialization.
+3. Test a separately authorized application with isolated settings, including WPF, tray activation, plugin compilation, backup and restore, scheduler, controlled stop and relaunch. The fixtures never launch the manager.
+4. Review final hashes and get deployment approval. The current release remains pinned to its embedded .NET 8 runtime.

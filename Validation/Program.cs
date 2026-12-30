@@ -23,8 +23,22 @@ internal static class Validation
         var release=Path.Combine(Root,@"Release\WindowsGSM.dll");
         if(Hash(release)!="4BFAE8EF5658D1A02500E4FAE9746DB9475D383E95FC925161C64F3561DBBE3B") throw new InvalidDataException("Unreviewed library");
 #if SCRUFBOY_UPGRADE
+#if SCRUFBOY_RUNTIME10
+        bool overlay=args.Length==2 && args[1]=="--overlay10";
+        if(overlay) args=new[]{args[0]};
+#endif
         if(args.Length!=1 || args[0].Length!=64 || !args[0].All(Uri.IsHexDigit)) throw new InvalidDataException("Candidate ID required");
         release=Path.Combine(Root,@"Changes\obj\Candidate","WindowsGSM.candidate-"+args[0]+".dll");
+#if SCRUFBOY_RUNTIME10
+        if(overlay)
+        {
+            string work=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,".."));
+            if(Path.GetDirectoryName(work)!=Path.Combine(Root,@"Changes\obj") ||
+               !System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(work),@"^DotNet10Check-[a-f0-9]{32}$"))
+                throw new InvalidDataException("Unexpected .NET 10 check directory");
+            release=Path.Combine(work,"WindowsGSM.overlay10-"+args[0]+".dll");
+        }
+#endif
         if(Hash(release)!=args[0]) throw new InvalidDataException("Candidate changed");
 #if SCRUFBOY_RUNTIME10
         CheckMetadata(release);
@@ -37,7 +51,11 @@ internal static class Validation
             if(name.Name=="WindowsGSM") return context.LoadFromAssemblyPath(release);
             return name.Name is "NCrontab.Signed" or "MahApps.Metro" or "ControlzEx" ? context.LoadFromAssemblyPath(file) : null;
         };
-        return Prepare(release);
+#if SCRUFBOY_RUNTIME10
+        return Prepare(release,overlay);
+#else
+        return Prepare(release,false);
+#endif
     }
 #if SCRUFBOY_RUNTIME10
     // Read only ECMA metadata and embedded resources. Never load the owner input
@@ -79,9 +97,35 @@ internal static class Validation
     }
 #endif
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static int Prepare(string release)
+    private static int Prepare(string release,bool overlay)
     {
         var app=AssemblyLoadContext.Default.LoadFromAssemblyPath(release);
+#if SCRUFBOY_RUNTIME10
+        if(overlay)
+        {
+            // The preserved owner metadata already has both v8 and v10
+            // System.Private.CoreLib rows. Select only the explicit upgrade set.
+            string[] names={
+                "Microsoft.VisualBasic.Core","Microsoft.Win32.Primitives","Microsoft.Win32.Registry",
+                "System.Collections","System.ComponentModel","System.ComponentModel.Primitives",
+                "System.Diagnostics.Process","System.IO.Compression","System.ObjectModel","System.Runtime",
+                "System.Text.Encoding.Extensions","System.Threading","PresentationCore","PresentationFramework",
+                "System.Drawing.Common","System.Windows.Forms","WindowsBase"
+            };
+            var references=app.GetReferencedAssemblies();
+            if(names.Distinct(StringComparer.Ordinal).Count()!=17) throw new InvalidDataException("Unexpected .NET 10 binding list");
+            foreach(var name in names)
+            {
+                var reference=references.Single(r=>r.Name==name);
+                var expected=new Version(name=="Microsoft.VisualBasic.Core"?15:10,0,0,0);
+                if(reference.Version!=expected) throw new InvalidDataException("Unexpected framework version "+name);
+                var dependency=AssemblyLoadContext.Default.LoadFromAssemblyName(reference);
+                if(dependency.FullName!=reference.FullName)
+                    throw new InvalidDataException("Unexpected runtime identity "+reference.Name);
+            }
+            Console.WriteLine($"CLR bound {names.Length} .NET 10 framework assemblies with exact identities.");
+        }
+#endif
         const BindingFlags All=BindingFlags.Instance|BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.DeclaredOnly;
         var methods=new HashSet<MethodInfo>();
         void Add(MethodInfo m)
@@ -110,6 +154,6 @@ internal static class Validation
             catch(Exception e){Console.Error.WriteLine("CLR preflight failed for "+m.Name+" "+e);return 2;}
         }
         Console.WriteLine("CLR prepared "+methods.Count+" linked methods. No manager methods were invoked.");
-        return methods.Count>=35 ? 0 : 3;
+        return methods.Count>=(overlay?73:35) ? 0 : 3;
     }
 }

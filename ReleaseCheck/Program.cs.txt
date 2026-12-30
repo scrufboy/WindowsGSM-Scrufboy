@@ -8,7 +8,14 @@ var baseline=Path.Combine(work,"Base");
 
 string module=Path.Combine(baseline,"Scrufboy-20261201.module");
 #if SCRUFBOY_UPGRADE
+#if SCRUFBOY_RUNTIME10
+var review=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,".."));
+Require(Path.GetDirectoryName(review)==Path.Combine(work,@"Changes\obj") &&
+    System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(review),@"^DotNet10Check-[a-f0-9]{32}$") &&
+    Environment.Version==new Version(10,0,16) && Environment.Is64BitProcess,"Unexpected .NET 10 workspace or runtime");
+#else
 var review=Path.Combine(work,@"Changes\obj\Candidate");
+#endif
 string changes=Path.Combine(review,@"Changes\ScrufboyChanges.dll");
 #else
 string changes=Path.Combine(work,@"Changes\bin\Release\net8.0-windows8.0\ScrufboyChanges.dll");
@@ -21,14 +28,56 @@ Require(Hash(Path.Combine(AppContext.BaseDirectory,"Mono.Cecil.dll"))=="7AE47028
 using var resolver=new DefaultAssemblyResolver();
 
 resolver.AddSearchDirectory(baseline);
+#if SCRUFBOY_RUNTIME10
+Require(args.Length==1 && Hash(changes)==args[0],"Unverified .NET 10 change library");
+// WindowsBase in NETCore.App is a v4 facade. Resolve the actual Desktop assembly first.
+resolver.AddSearchDirectory(Path.Combine(Environment.GetEnvironmentVariable("DOTNET_ROOT")!,"shared","Microsoft.WindowsDesktop.App","10.0.16"));
+resolver.AddSearchDirectory(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory());
+#else
 resolver.AddSearchDirectory(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory());
 resolver.AddSearchDirectory(Path.Combine(Environment.GetEnvironmentVariable("DOTNET_ROOT")!,"shared","Microsoft.WindowsDesktop.App","8.0.34"));
+#endif
 using var target=ModuleDefinition.ReadModule(module,new ReaderParameters{AssemblyResolver=resolver});
 var originalTypes=target.GetTypes().Select(t=>t.FullName).ToHashSet();
 var originalMembers=target.GetTypes().SelectMany(t=>t.Methods).Select(m=>m.FullName).ToHashSet();
 var originalFields=target.GetTypes().SelectMany(t=>t.Fields).Select(f=>f.FullName).ToHashSet();
 var originalResources=target.Resources.OfType<EmbeddedResource>().ToDictionary(r=>r.Name,r=>Convert.ToHexString(SHA256.HashData(r.GetResourceData())));
 var originalRefs=target.AssemblyReferences.Select(r=>r.Name).ToHashSet();
+#if SCRUFBOY_RUNTIME10
+var identity=target.Assembly.Name.FullName;
+// Retarget only the overlap between the reviewed overlay and these exact framework
+// pairs. Preserve the other owner identities verbatim, including third-party DLLs.
+var core10=new[]{"Microsoft.VisualBasic.Core","Microsoft.Win32.Primitives","Microsoft.Win32.Registry",
+    "System.Collections","System.ComponentModel","System.ComponentModel.Primitives","System.Diagnostics.Process",
+    "System.IO.Compression","System.ObjectModel","System.Runtime","System.Text.Encoding.Extensions","System.Threading"};
+var desktop10=new[]{"PresentationCore","PresentationFramework","System.Drawing.Common","System.Windows.Forms","WindowsBase"};
+var rebound=core10.Concat(desktop10).ToHashSet(StringComparer.Ordinal);
+var tools=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LWC","BuildTools");
+// The owner has multiple rows named System.Private.CoreLib. Preserve multiplicity
+// and each full identity, including the rows outside the reviewed framework set.
+var expectedBindings=target.AssemblyReferences.Select(r=>r.FullName).ToList();
+using(var overlay=ModuleDefinition.ReadModule(changes))
+{
+    Require(overlay.Assembly.Name.Name=="ScrufboyChanges" && overlay.AssemblyReferences.Single(r=>r.Name=="System.Runtime").Version.Major==10,
+        "Expected the .NET 10 change library");
+    foreach(var name in rebound)
+    {
+        var pack=desktop10.Contains(name)?"Microsoft.WindowsDesktop.App":"Microsoft.NETCore.App";
+        string FrameworkIdentity(string sdk,string version)=>System.Reflection.AssemblyName.GetAssemblyName(
+            Path.Combine(tools,sdk,"shared",pack,version,name+".dll")).FullName!;
+        var oldIdentity=FrameworkIdentity("dotnet","8.0.34");
+        var old=target.AssemblyReferences.Single(r=>r.FullName==oldIdentity);
+        var next=overlay.AssemblyReferences.Single(r=>r.Name==name);
+        Require(next.FullName==FrameworkIdentity("dotnet10","10.0.16") &&
+            old.PublicKeyToken.Length==8 && old.PublicKeyToken.SequenceEqual(next.PublicKeyToken) &&
+            next.Version.Major==old.Version.Major+2,"Unapproved framework binding "+name);
+        expectedBindings[expectedBindings.IndexOf(oldIdentity)]=next.FullName;
+        old.Version=next.Version;
+        Require(old.FullName==next.FullName,"Unexpected binding after version change "+name);
+    }
+    Console.WriteLine($"Verified {rebound.Count} framework changes against both runtimes and retained {expectedBindings.Count-rebound.Count} original identities.");
+}
+#endif
 Require(originalResources.Count>0 && originalResources.Keys.Any(s=>s.EndsWith(".g.resources")),"Original artwork is missing");
 var baselineMemberNames = new HashSet<string>(target.GetMemberReferences().Select(m=>m.FullName));
 var id=target.Mvid;
@@ -71,13 +120,28 @@ if(extras.Length>0) {
  Environment.ExitCode=1;return;
 }
 var art=result.Resources.OfType<EmbeddedResource>().ToArray();
+#if SCRUFBOY_RUNTIME10
+Require(result.Assembly.Name.FullName==identity,"Owner assembly identity changed");
+var bindings=result.AssemblyReferences.Select(r=>r.FullName).OrderBy(n=>n,StringComparer.Ordinal).ToArray();
+if(!bindings.SequenceEqual(expectedBindings.OrderBy(n=>n,StringComparer.Ordinal))){
+  var changeset=bindings.Except(expectedBindings).Select(n=>n.Split(", Culture")[0]);
+  throw new InvalidDataException("Unexpected .NET 10 reference identities: "+String.Join("; ",changeset));
+}
+#endif
 Require(art.Length==originalResources.Count,"Resource count changed");
 foreach (var r in art)
  Require(originalResources[r.Name]==Convert.ToHexString(SHA256.HashData(r.GetResourceData())),"Resource mismatch "+r.Name);
 // Resolve the new method and field references against the actual runtime DLLs.
 var refs = result.GetMemberReferences().Where(m=>!baselineMemberNames.Contains(m.FullName)).ToArray();
 var unresolved = new List<string>();
-foreach (var member in refs)
+#if SCRUFBOY_RUNTIME10
+var changedScopes=result.GetMemberReferences().Where(m=>baselineMemberNames.Contains(m.FullName) &&
+    rebound.Contains(m.DeclaringType.Scope?.Name ?? "") && m.DeclaringType is not ArrayType).ToArray();
+var toCheck=refs.Concat(changedScopes);
+#else
+var toCheck=refs;
+#endif
+foreach (var member in toCheck)
 {
     if (member.DeclaringType is ArrayType) continue;
     try { if(member.Resolve()==null) unresolved.Add(member.FullName); }
@@ -88,13 +152,20 @@ if(unresolved.Count>0) {
   throw new InvalidDataException("Unresolved references: "+unresolved.Count);
 }
 Console.WriteLine($"Resolved {refs.Length} new member references using the owner's dependencies.");
+#if SCRUFBOY_RUNTIME10
+Console.WriteLine($"Resolved {changedScopes.Length} existing member references in the upgraded framework scopes.");
+#endif
 var window=result.GetType("WindowsGSM.MainWindow");
 Require(window.Fields.Count(f=>f.Name=="MahAppSwitch_LwcTheme")==1,"Missing LWC theme");
 Require(window.Fields.Count(f=>f.Name=="scrufUi")==1,"Missing new controls");
 Require(window.Methods.Count(m=>m.Name.StartsWith("Prior_"))==5,"Missing owner implementation");
 Require(result.GetType("WindowsGSM.Functions.CrontabManager").Methods.Any(m=>m.Name=="Prior_MainLoop"),"Missing owner scheduler");
 Console.WriteLine($"Preserved {originalTypes.Count} existing types, {originalMembers.Count} methods, {originalFields.Count} fields and {art.Length} byte-matched resources.");
+#if SCRUFBOY_RUNTIME10
+Console.WriteLine("No new dependency names. Experimental overlay requires .NET 10 Windows Desktop.");
+#else
 Console.WriteLine("No new runtime dependencies. No manager launched or written.");
+#endif
 Console.WriteLine("Change library SHA256 "+Hash(changes));
 var bytes=memory.ToArray();
 string candidate=Convert.ToHexString(SHA256.HashData(bytes));
@@ -103,14 +174,23 @@ string dest=Path.Combine(work,"Release","WindowsGSM.dll");
 #if SCRUFBOY_UPGRADE
 Require(Hash(dest)=="4BFAE8EF5658D1A02500E4FAE9746DB9475D383E95FC925161C64F3561DBBE3B","Release guard failed");
 Require(Hash(dest)!=candidate,"Candidate lacks changes");
+#if SCRUFBOY_RUNTIME10
+Require(Hash(changes)==args[0],"Change library modified during linking");
+string file=Path.Combine(review,"WindowsGSM.overlay10-"+candidate+".dll");
+#else
 string file=Path.Combine(review,"WindowsGSM.candidate-"+candidate+".dll");
+#endif
 if(!File.Exists(file))
 {
     using var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None);
     output.Write(bytes);
 }
 Require(Hash(file)==candidate,"Candidate content mismatch");
+#if SCRUFBOY_RUNTIME10
+Console.WriteLine("Checked experimental overlay "+candidate);
+#else
 Console.WriteLine("Checked candidate "+candidate);
+#endif
 #else
 Require(candidate=="4BFAE8EF5658D1A02500E4FAE9746DB9475D383E95FC925161C64F3561DBBE3B","Release DLL does not match the approved Scrufboy build");
 Require(!File.Exists(dest) || Hash(dest)==candidate,"A different reviewed DLL exists. Preserve it until the changes are reviewed.");

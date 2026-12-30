@@ -13,9 +13,9 @@ This repository contains **the available C# changes and validation files**. The 
 
 ## Core development candidate
 
-The [30 December review](Changes/Upgrade/REVIEW.md) covers one stop operation per server, restart backup ownership, independent ZIP reporting and a retry for a partially saved Valheim slot change. The offline build passed 60 counted checks and the capacity recovery fixture. The CLR prepared 73 linked methods. The candidate still targets .NET 8 and has no public application binary.
+The [30 December review](Changes/Upgrade/REVIEW.md) covers one stop per instance, restart backup ownership, ZIP index checks with an earlier fallback, and recovery from a partially saved Valheim slot change. The candidate passed 73 checks. The CLR prepared 75 linked methods.
 
-The [.NET 10 compatibility check](Changes/Upgrade/DOTNET10.md) tested the change sources and prepared the existing linked candidate on Windows Desktop 10.0.16. The installed single-file application still carries .NET 8.
+The [.NET 10 build](Changes/Upgrade/DOTNET10.md) linked the upgraded sources into a separate owner library and verified 17 framework changes. The self-contained Windows test fixture passed all 73 checks. The installed manager still carries .NET 8. The public repository contains review sources only for this upgrade.
 
 ## Engineering priorities
 
