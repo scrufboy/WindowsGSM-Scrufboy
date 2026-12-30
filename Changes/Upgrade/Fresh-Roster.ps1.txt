@@ -1,0 +1,177 @@
+# Read-only, local evidence for an attended decision. Never stops a process.
+# A zero is a snapshot. Recheck immediately before an authorized operation.
+[CmdletBinding()]
+param([ValidateRange(1,9999)][int]$ServerId=2,[string]$ExpectedWorld)
+
+function Get-ScrufboyRosterResult {
+    param([string]$Reason,[int]$ScoutAge=-1,[int]$SignalAge=-1,[string]$Signal='none')
+    [pscustomobject]@{
+        FreshEmpty=($Reason -ceq 'verified-empty')
+        Reason=$Reason
+        ScoutAgeSeconds=$ScoutAge
+        IndependentSignal=$Signal
+        SignalAgeSeconds=$SignalAge
+        CheckedUtc=[datetime]::UtcNow.ToString('o')
+    }
+}
+
+function Test-ScrufboyRosterEvidence {
+    param($First,$Last,[string]$World,[datetime]$Started,[datetime]$Now,
+          [string]$Unity,[string]$Connector)
+    # Unix timestamps use seconds. The logs timestamp events in the PC's local time.
+    $nowSec=([datetimeoffset]$Now).ToUnixTimeSeconds()
+    $startSec=([datetimeoffset]$Started).ToUnixTimeSeconds()
+    if (!$World -or !$Unity -or !$Connector -or $Started -gt $Now) {return Get-ScrufboyRosterResult 'missing-evidence'}
+    foreach ($s in @($First,$Last)) {
+        if (!$s -or $s.world -isnot [string] -or $s.world -cne $World -or
+            $s.session -isnot [string] -or $s.session -cnotmatch '^[A-Fa-f0-9]{32}$' -or
+            $s.updated -isnot [long] -or $s.updated -le $startSec -or $s.updated -gt $nowSec -or
+            $s.players -isnot [long] -or $s.players -lt 0 -or $s.names -isnot [array]) {
+            return Get-ScrufboyRosterResult 'invalid-scout'
+        }
+        if ($s.players -ne 0 -or $s.names.Count -ne 0) {return Get-ScrufboyRosterResult 'player-present'}
+    }
+    $age=$nowSec-$Last.updated
+    if ($First.session -cne $Last.session -or $First.updated -ge $Last.updated -or
+        $nowSec-$First.updated -gt 30 -or $age -gt 7) {return Get-ScrufboyRosterResult 'stale-or-changed-session'}
+
+    $culture=[Globalization.CultureInfo]::GetCultureInfo('en-US')
+    $init=0
+    $peers=[Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $recentJoin=$false
+    $lastStamp=0L
+    foreach ($line in $Connector.Split([char]10)) {
+        if ($line -notmatch 'Webhooks: parsed config entry|(?:Added|Removed) player ') {continue}
+        if ($line -notmatch '^(?<stamp>.+?) \[DEBUG\]: (?<body>.+)$') {return Get-ScrufboyRosterResult 'unknown-connector-event'}
+        $event=$Matches.body
+        $stamp=[datetime]::MinValue
+        if (![datetime]::TryParse($Matches.stamp,$culture,[Globalization.DateTimeStyles]::AllowWhiteSpaces,[ref]$stamp)) {
+            return Get-ScrufboyRosterResult 'invalid-connector-time'
+        }
+        $sec=([datetimeoffset]$stamp).ToUnixTimeSeconds()
+        if ($sec -lt $startSec) {continue}
+        if ($sec -gt $nowSec -or $sec -lt $lastStamp) {return Get-ScrufboyRosterResult 'ambiguous-connector-order'}
+        $lastStamp=$sec
+        if ($event -match '^Webhooks: parsed config entry') {$init++;continue}
+        if ($init -ne 1 -or $event -notmatch '^(Added|Removed) player \S+ peer_id:(-?\d+) \(.+\) (?:to|from) joined player list\.\s*$') {
+            return Get-ScrufboyRosterResult 'unknown-connector-event'
+        }
+        if ($Matches[1] -eq 'Added') {
+            if (!$peers.Add($Matches[2])) {return Get-ScrufboyRosterResult 'duplicate-join'}
+            if ($sec -ge $First.updated) {$recentJoin=$true}
+        } elseif (!$peers.Remove($Matches[2])) {return Get-ScrufboyRosterResult 'unpaired-leave'}
+    }
+    if ($init -ne 1) {return Get-ScrufboyRosterResult 'missing-or-repeated-connector-start'}
+    if ($peers.Count -or $recentJoin) {return Get-ScrufboyRosterResult 'join-veto'}
+
+    $lastSignal=0L
+    $count=-1
+    $source='none'
+    $join=0L
+    foreach ($line in $Unity.Split([char]10)) {
+        if ($line -notmatch '^\[Info\s*:\s*Unity Log\]\s*(?<stamp>\d{1,2}/\d{1,2}/\d{4} \d{1,2}:\d{2}:\d{2}):\s*(?<body>.*)$') {continue}
+        $msg=$Matches.body
+        $stampText=$Matches.stamp
+        if ($msg -notmatch '^(?:Connections |Session "|Got handshake|Got character ZDOID|New connection|PlayFab socket|Peer connected)') {continue}
+        $stamp=[datetime]::MinValue
+        if (![datetime]::TryParse($stampText,$culture,[Globalization.DateTimeStyles]::AllowWhiteSpaces,[ref]$stamp)) {
+            return Get-ScrufboyRosterResult 'invalid-game-time'
+        }
+        $sec=([datetimeoffset]$stamp).ToUnixTimeSeconds()
+        if ($sec -lt $startSec) {continue}
+        if ($sec -gt $nowSec -or $sec -lt $lastSignal) {return Get-ScrufboyRosterResult 'ambiguous-game-order'}
+        if ($msg -match '^Connections (\d+) ZDOS\b') {
+            $lastSignal=$sec; $count=[int]$Matches[1]; $source='ZDO'
+        } elseif ($msg -match '^Session ".+" with join code \d+.* is active with (\d+) player\(s\)') {
+            $lastSignal=$sec; $count=[int]$Matches[1]; $source='PlayFab'
+        } elseif ($msg -match '^(Got handshake|Got character ZDOID|New connection|PlayFab socket|Peer connected)') {
+            $join=$sec
+        }
+    }
+    if (!$lastSignal -or $nowSec-$lastSignal -gt 660) {return Get-ScrufboyRosterResult 'missing-recent-game-signal'}
+    $signalAge=$nowSec-$lastSignal
+    if ($count -ne 0 -or $join -ge $lastSignal) {return Get-ScrufboyRosterResult 'game-veto' $age $signalAge $source}
+    return Get-ScrufboyRosterResult 'verified-empty' $age $signalAge $source
+}
+
+function Read-ScrufboyRosterText([string]$Path,[int]$Limit,[switch]$Tail) {
+    $item=[IO.FileInfo]::new($Path)
+    if (!$item.Exists -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Unavailable roster evidence'}
+    for ($d=$item.Directory; $d; $d=$d.Parent) {
+        if (!$d.Exists -or ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Redirected roster folder'}
+    }
+    $mode=[IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
+    $stream=[IO.File]::Open($Path,[IO.FileMode]::Open,[IO.FileAccess]::Read,$mode)
+    try {
+        $size=$stream.Length
+        if ($size -gt $Limit -and !$Tail) {throw 'Oversized roster evidence'}
+        if ($size -gt $Limit) {$stream.Position=$size-$Limit}
+        $rd=[IO.StreamReader]::new($stream)
+        try {
+            if ($size -gt $Limit) {[void]$rd.ReadLine()}
+            $text=$rd.ReadToEnd()
+            if ($stream.Length -ne $size) {throw 'Roster changing'}
+            return $text
+        } finally {$rd.Dispose()}
+    } finally {$stream.Dispose()}
+}
+
+function Get-ScrufboySession([string]$Slot) {
+    $raw=(Read-ScrufboyRosterText (Join-Path $Slot 'cache\pid') 64).Trim()
+    if ($raw -notmatch '^[1-9]\d{0,8}$') {throw 'No current slot'}
+    $selection="ProcessId=$raw OR Name='WindowsGSM.exe'"
+    $active=Get-CimInstance Win32_Process -Filter $selection -Property Name,CreationDate,ProcessId,ParentProcessId,ExecutablePath -ErrorAction Stop
+    $game=@($active | Where-Object {$_.ProcessId -eq [int]$raw -and $_.Name -ieq 'valheim_server.exe'})
+    $owner=@($active | Where-Object {$_.Name -ieq 'WindowsGSM.exe'})
+    if ($game.Count -ne 1 -or $owner.Count -ne 1 -or $game[0].ParentProcessId -ne $owner[0].ProcessId -or
+        !$game[0].CreationDate -or !$owner[0].CreationDate -or $game[0].CreationDate -lt $owner[0].CreationDate -or
+        ($owner[0].ExecutablePath -and $owner[0].ExecutablePath -ine '<OWNER_INSTALL_ROOT>\WindowsGSM.exe')) {
+        throw 'Slot owner unavailable'
+    }
+    [pscustomobject]@{Owner=$owner[0].ProcessId;OwnerStart=$owner[0].CreationDate;Game=$game[0].ProcessId;Start=$game[0].CreationDate}
+}
+
+function Get-ScrufboyFreshRoster {
+    param([ValidateRange(1,9999)][int]$Slot,[string]$World)
+    $ErrorActionPreference='Stop'
+    try {
+        if (!$World) {return Get-ScrufboyRosterResult 'expected-world-required'}
+        $folder=Join-Path '<OWNER_INSTALL_ROOT>\servers' ([string]$Slot)
+        $base=Join-Path $folder 'serverfiles\BepInEx'
+        $scout=Join-Path $base 'config\lwc-ravens\scout.json'
+        $connector=Join-Path $base 'config\games.nwest.valheim.discordconnector\vdc.log'
+        $unity=Join-Path $base 'LogOutput.log'
+        $session=Get-ScrufboySession $folder
+        $first=(Read-ScrufboyRosterText $scout 65536) | ConvertFrom-Json -AsHashtable
+        $now=[datetimeoffset]::UtcNow.ToUnixTimeSeconds()
+        if ($first.updated -isnot [long] -or $now-$first.updated -gt 7 -or $first.updated -gt $now) {
+            return Get-ScrufboyRosterResult 'stale-first-scout'
+        }
+        if ($first.players -ne 0 -or $first.names.Count -gt 0) {return Get-ScrufboyRosterResult 'player-or-unknown'}
+        $timer=[Diagnostics.Stopwatch]::StartNew()
+        do {
+            Start-Sleep -Milliseconds 400
+            $sample=(Read-ScrufboyRosterText $scout 65536) | ConvertFrom-Json -AsHashtable
+            if ($sample.players -ne 0 -or $sample.names.Count -gt 0 -or $sample.session -cne $first.session) {
+                return Get-ScrufboyRosterResult 'player-or-changed-session'
+            }
+        } until ($sample.updated -gt $first.updated -or $timer.Elapsed.TotalSeconds -ge 9)
+        if ($sample.updated -le $first.updated) {return Get-ScrufboyRosterResult 'stalled-scout'}
+        $after=Get-ScrufboySession $folder
+        if ($after.Start -ne $session.Start -or $after.Game -ne $session.Game -or
+            $after.Owner -ne $session.Owner -or $after.OwnerStart -ne $session.OwnerStart) {
+            return Get-ScrufboyRosterResult 'process-changed'
+        }
+        $unityText=Read-ScrufboyRosterText $unity 1MB -Tail
+        $vdc=Read-ScrufboyRosterText $connector 8MB
+        $last=(Read-ScrufboyRosterText $scout 65536) | ConvertFrom-Json -AsHashtable
+        if ($last.updated -lt $sample.updated -or (Read-ScrufboyRosterText (Join-Path $folder 'cache\pid') 64).Trim() -cne [string]$session.Game) {
+            return Get-ScrufboyRosterResult 'session-changed'
+        }
+        return Test-ScrufboyRosterEvidence $first $last $World $session.Start (Get-Date) $unityText $vdc
+    } catch {return Get-ScrufboyRosterResult 'evidence-unavailable'}
+}
+
+if ($MyInvocation.InvocationName -ne '.') {
+    Get-ScrufboyFreshRoster -Slot $ServerId -World $ExpectedWorld
+}

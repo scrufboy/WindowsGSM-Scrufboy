@@ -1,0 +1,73 @@
+#requires -Version 7.2
+# One-way promotion of the reviewed 10.0.16 package. Never closes an application.
+# Run only at the attended handoff after the owner confirms an empty, saved stop.
+[CmdletBinding()]
+param([switch]$Promote)
+$ErrorActionPreference='Stop'
+$live='<OWNER_INSTALL_ROOT>\WindowsGSM.exe'
+$prior='911AF52E21F85EB5CD0F0F78DB8068486478775AA19BDE265E416EEB8B6E4D9D'
+$release='F618503D6798C8E85453214222A6794D0644498F474EF173E79B31D7980792B7'
+if((Get-FileHash -LiteralPath $live -Algorithm SHA256).Hash -cne $prior){throw 'Installed release mismatch'}
+$repo=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
+if($repo -cne '<OWNER_BUILD_ROOT>' -or
+   (git -C $repo branch --show-current) -cne 'Scrufboy'){throw 'Owner repository required.'}
+git -C $repo status --short --branch
+$package=Join-Path $repo ("Release\Scrufboy10-"+$release+'.package')
+foreach($file in $live,$package){
+    $entry=Get-Item -LiteralPath $file -Force
+    if($entry.LinkType -or $entry.PSIsContainer){throw 'Invalid input file'}
+    for($parent=$entry.Directory;$null -ne $parent;$parent=$parent.Parent){
+        if($parent.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected path'}
+    }
+}
+if((Get-Item -LiteralPath $package).Length -ne 217032776 -or (Get-FileHash -LiteralPath $package).Hash -cne $release -or
+   (Get-FileHash -LiteralPath "$repo\Release\WindowsGSM.dll").Hash -cne '4BFAE8EF5658D1A02500E4FAE9746DB9475D383E95FC925161C64F3561DBBE3B' -or
+   (Get-FileHash -LiteralPath "$repo\Base\Scrufboy-20261201.module").Hash -cne '3F5440FD9F7E58D0DC519E75DBBE7D7E1BA0711A3725D861484823DD55045E4D'){
+    throw 'Changed package or missing owner input.'
+}
+function Assert-ClosedManager {
+    $tasks=@(Get-ScheduledTask -TaskName 'WindowsGSM' -TaskPath '\')
+    if($tasks.Count -ne 1 -or $tasks[0].State -ne 'Ready' -or @($tasks[0].Actions).Count -ne 1 -or
+       $tasks[0].Actions[0].Execute.Trim('"') -ine $live -or
+       ([string]$tasks[0].Actions[0].WorkingDirectory).TrimEnd('\') -ine (Split-Path -Parent $live)){
+        throw 'Original logon task must be ready and unchanged.'
+    }
+    $servers=Join-Path (Split-Path -Parent $live) 'servers'
+    $procs=Get-CimInstance Win32_Process
+    if($procs | Where-Object { $_.Name -in 'WindowsGSM.exe','valheim_server.exe','RustDedicated.exe','bedrock_server.exe',
+       'steamcmd.exe','ArkAscendedServer.exe','ShooterGameServer.exe','Node-GSC.exe' -or $_.ExecutablePath -like "$servers\*" }){
+        throw 'Manager or game remains active, no switch.'
+    }
+    $selected=@()
+    foreach($slot in Get-ChildItem -LiteralPath $servers -Directory | Where-Object Name -Match '^\d+$'){
+        $record=Join-Path $slot.FullName 'cache\pid'
+        if(Test-Path -LiteralPath $record){
+            $saved=[IO.File]::ReadAllText($record).Trim()
+            if($saved -notmatch '^(?:-1|\d+)$' -or ([int]$saved -gt 0 -and $procs.ProcessId -contains [int]$saved)){
+                throw 'Unresolved saved PID'
+            }
+        }
+        $settings=[IO.File]::ReadAllLines((Join-Path $slot.FullName 'configs\WindowsGSM.cfg'))
+        if($settings -match '^autostart="?1"?$'){$selected+=$slot.Name}
+        if($slot.Name -eq '2' -and (!$record -or ![IO.File]::Exists($record) -or $saved -ne '-1' -or
+           !($settings -match '^serverport="?<OWNER_GAME_PORT>"?$') -or !($settings -match '^serverparam=.*-crossplay\b'))){
+            throw 'Slot 2 is not in its expected stopped state'
+        }
+    }
+    if($selected.Count -ne 1 -or $selected[0] -ne '2'){throw 'Autostart selection changed'}
+    if(Get-NetUDPEndpoint | Where-Object LocalPort -In <OWNER_RESERVED_PORTS>){throw 'Reserved port in use'}
+    if(Get-NetTCPConnection -State Listen | Where-Object LocalPort -In <OWNER_RESERVED_PORTS>){throw 'TCP listener present'}
+    if(@(Get-MpThreat | Where-Object IsActive).Count){throw 'Active protection incident'}
+}
+if(!$Promote){'Verified original installation and reviewed package. No changes.';return}
+Assert-ClosedManager
+$stage=Join-Path (Split-Path -Parent $live) ('Scrufboy10-'+[guid]::NewGuid().ToString('N')+'.pending')
+[IO.File]::Copy($package,$stage,$false)
+if((Get-FileHash -LiteralPath $stage).Hash -cne $release -or (Get-FileHash -LiteralPath $live).Hash -cne $prior){
+    throw 'Final digest mismatch'
+}
+Assert-ClosedManager
+[IO.File]::Move($stage,$live,$true)
+if((Get-FileHash -LiteralPath $live).Hash -cne $release){throw 'Stop. Promoted file does not match the approved package.'}
+'Installed the owner .NET 10 package. Original task and shortcuts unchanged.'
+Start-ScheduledTask -TaskName 'WindowsGSM' -TaskPath '\'

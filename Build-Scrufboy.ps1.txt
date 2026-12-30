@@ -1,6 +1,7 @@
 # Scrufboy LWC manager. Build and verify only. No install or manager launch.
 [CmdletBinding()]
-param([switch]$Candidate,[switch]$DotNet10Check)
+param([switch]$Candidate,[switch]$DotNet10Check,[switch]$Package10)
+if($Package10){$DotNet10Check=$true}
 $ErrorActionPreference='Stop'
 if ($PSScriptRoot -ne '<OWNER_BUILD_ROOT>' -or
     (git -C $PSScriptRoot branch --show-current) -cne 'Scrufboy') {throw 'Use the canonical Scrufboy branch.'}
@@ -121,6 +122,9 @@ function Invoke-DotNet10Check([string]$CandidateDigest) {
         !($proof -cmatch '^Passed 73 checks\.$')) {throw 'Missing self-contained fixture evidence.'}
     $proof | Where-Object {$_ -cmatch '^(Verified |Windows Desktop|Passed )'}
     if ((Get-FileHash -LiteralPath $candidateFile).Hash -cne $CandidateDigest) {throw 'Candidate changed during the .NET 10 check.'}
+    if ($Package10) {
+      & "$PSScriptRoot\Changes\Upgrade\Package10.ps1" -Work $work -Digest $linkedDigest
+    }
     "Experimental .NET 10 overlay linked and CLR checked. SHA256 $linkedDigest"
     ".NET 10 offline compatibility checks passed for unchanged .NET 8 candidate $CandidateDigest. No host migration or install."
   } finally {

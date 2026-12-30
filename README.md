@@ -15,7 +15,7 @@ This repository contains **the available C# changes and validation files**. The 
 
 The [30 December review](Changes/Upgrade/REVIEW.md) covers one stop per instance, restart backup ownership, ZIP index checks with an earlier fallback, and recovery from a partially saved Valheim slot change. The candidate passed 73 checks. The CLR prepared 75 linked methods.
 
-The [.NET 10 build](Changes/Upgrade/DOTNET10.md) linked the upgraded sources into a separate owner library and verified 17 framework changes. The self-contained Windows test fixture passed all 73 checks. The installed manager still carries .NET 8. The public repository contains review sources only for this upgrade.
+The [.NET 10 win-x64 package](Changes/Upgrade/DOTNET10.md) includes the linked Scrufboy changes and the .NET 10.0.16 Windows Desktop runtime. The bundled test fixture passed 73 checks. The verifier compared 491 entries and all 13 native resource payloads. This source update includes an [attended deployment reference](Changes/Upgrade/Install-Reviewed10.ps1.txt) with installation paths removed. The application binary, live configuration, plugins and saves stay private.
 
 ## Engineering priorities
 

@@ -1,13 +1,13 @@
-# Windows Desktop compatibility on .NET 10
+# Scrufboy Windows Desktop package on .NET 10
 
-The installed manager and its bundled runtime remain on the approved release. The .NET 10 check runs a separate test process against the verified candidate. It never starts the manager or a game server.
+The owner build now produces an offline win-x64 application package. The December module remains the base. This package contains the owner’s changes, Windows Desktop and the self-contained Microsoft .NET 10 host. It is a separate candidate until the attended deployment completes.
 
-## Run the check
+## Build and verification
 
-The [owner build](../../README.md#reading-the-source) is required. The reviewed [script reference](../../Build-Scrufboy.ps1.txt) contains placeholders. Keep the approved .NET 8 SDK in place. Install the verified Microsoft Windows x64 SDK 10.0.405 with .NET and Windows Desktop 10.0.16 alongside it in a separate owner tools directory.
+The [owner build](../../README.md#reading-the-source) is required. The [build reference](../../Build-Scrufboy.ps1.txt) contains placeholders. Keep the approved .NET 8 SDK in place. Install the verified Microsoft Windows x64 SDK 10.0.405 with .NET and Windows Desktop 10.0.16 alongside it in a separate owner tools directory.
 
 ```powershell
-.\Build-Scrufboy.ps1 -DotNet10Check
+.\Build-Scrufboy.ps1 -Package10
 ```
 
 The SDK also needs the signed win-x64 runtime packs for Microsoft.NETCore.App, Microsoft.WindowsDesktop.App and Microsoft.AspNetCore.App at 10.0.16 in a separate offline RuntimePacks/10.0.16 folder beside the two SDK folders. The script uses only local sources. The ASP.NET pack satisfies an SDK restore dependency for the fixture. The desktop application does not acquire an HTTP server.
@@ -27,9 +27,20 @@ The ordinary build reproduces the approved release first. The optional build com
 
 The [inventory](RuntimeInventory.py) validates the release metadata and Microsoft pack manifests. Eight files from existing dependency packages overlap the newer runtime. They cover CodeDom, configuration, event logging and its messages, data protection, pipelines, text encoding and JSON. Of the 205 packaged compile references, 202 match SDK reference filenames. Interop.NetFwTypeLib, System.Linq.Async and System.Management need individual handling. Names alone cannot establish binary or plugin compatibility.
 
-## Remaining release checks
+## Single-file candidate
 
-1. Preserve the owner’s native resources when preparing a new approved host. Resolve the eight conflicts deliberately, preserve plugin compiler references, regenerate dependency and runtime metadata, and compare every output to a reviewed manifest.
-2. The old runtime configuration enables a [serialization switch removed in modern .NET](https://learn.microsoft.com/en-us/dotnet/core/compatibility/serialization/9.0/binaryformatter-removal). Exercise settings and plugins with supported serializers. Do not enable unsafe deserialization.
-3. Test a separately authorized application with isolated settings, including WPF, tray activation, plugin compilation, backup and restore, scheduler, controlled stop and relaunch. The fixtures never launch the manager.
-4. Review final hashes and get deployment approval. The current release remains pinned to its embedded .NET 8 runtime.
+The packaging step resolves each of the eight implementation overlaps in favor of the signed runtime pack, checks the three competing Windows Desktop implementations against the SDK fixture, retains the three nonframework compiler references, and preserves the original single-language layout. The runtime and dependency manifests both target .NET 10. The old BinaryFormatter switch is omitted. Plugin and application settings still require runtime verification.
+
+| Verified item | Result |
+| --- | --- |
+| Package SHA-256 | `F618503D6798C8E85453214222A6794D0644498F474EF173E79B31D7980792B7` |
+| Size | 217,032,776 bytes |
+| Bundle | 491 entries, 271 runtime implementations, 42 unchanged owner assets |
+| Resources | All 13 native resource payloads and 31 managed resources matched |
+| Runtime test | 73 checks passed in a separate single-file WPF fixture with its own .NET 10.0.16 host |
+
+The fixture runs the owner’s test doubles. It never starts the live manager or a game. The [packaging script](Package10.ps1) invokes the SDK host writer and the [bundle checker](Package10.py). No user settings, saves, credentials or live plugins are included in the source release.
+
+## Attended handoff
+
+Use the [fresh roster check](Fresh-Roster.ps1.txt) against the selected server and world before stopping anything. Require two advancing zero-player samples, the same manager and game process, and independent connection evidence. A stale or missing reading blocks shutdown. Recheck immediately before confirmation. Exit through the manager’s own menu. Wait for the completed save, closed game and released manager. Verify the exact installed hash and the new package before activation. Keep the original task and shortcuts, then confirm the new manager, world revision, plugin loader, player count and crossplay registration. Stop if the expected installation or roster differs.
