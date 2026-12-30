@@ -1,10 +1,15 @@
-# LWC Game Server Manager · Scrufboy
+# WindowsGSC
 
-LWC Game Server Manager is Scrufboy’s WindowsGSM fork for running dedicated game servers on Windows. It brings together **Valheim mod updates through r2modman, Steam and Xbox roster tracking, Discord commands and status cards, restart backups** and the Living World Core desktop theme. The documented installation recognized **99 distinct server profiles**, including game variants.
+**Windows Game Server Control** is Scrufboy’s WindowsGSM fork. The installed Windows application keeps its original title, **LWC Game Server Manager**. It brings together **Valheim mod updates through r2modman, Steam and Xbox roster tracking, Discord commands and status cards, restart backups** and the Living World Core desktop theme. The documented installation recognized **99 distinct server profiles**, including game variants.
 
 **[Feature history](Changes/FEATURE-HISTORY.md)** follows the work recorded during development, including what was proposed, staged or tested. **[Development log](Changes/DEVELOPMENT.md)** traces the retained C# changes through the source, integration checks and all 48 recorded test assertions.
 
-This is a **source snapshot**. The earlier application survives as a compiled input. This release includes the available C# changes and validation files. It cannot build or install a complete manager on its own.
+## Downloads
+
+- [WindowsGSC tools 0.1.0](https://github.com/scrufboy/WindowsGSM-Scrufboy/releases/tag/windowsgsc-tools-v0.1.0) includes read-only checks for server readiness and archive health, plus offline models for restart reporting and Steam branch selection. The tools require Python 3.11 or later. All 50 tests passed from the extracted tool archive.
+- [Node GSC](https://github.com/scrufboy/Serves-U-Right/releases) is the separate Electron desktop manager for Windows x64. Its portable download runs independently of WindowsGSC.
+
+This repository contains **the available C# changes and validation files**. The original Windows build combines those changes with an earlier compiled WindowsGSM application module. The owner retains that module locally. Its original C# source is unavailable. This repository alone cannot build the complete Windows application.
 
 ## Engineering priorities
 
@@ -50,7 +55,7 @@ The offline build procedure checks the original assembly resources and the other
 | `WindowsGSM.exe` | 309,529,363 | `911AF52E21F85EB5CD0F0F78DB8068486478775AA19BDE265E416EEB8B6E4D9D` |
 | `WindowsGSM.dll` | 13,758,976 | `4BFAE8EF5658D1A02500E4FAE9746DB9475D383E95FC925161C64F3561DBBE3B` |
 
-These hashes identify the owner’s reference build. To check the source ZIP, compare its SHA-256 digest with SHA256SUMS.txt from the release. The single-file executable already embeds its application DLL. A matching filename or version label alone cannot establish the same build.
+These hashes identify the owner’s reference build. Compare the tools ZIP with SHA256SUMS.txt from the matching tools release. The single-file executable already embeds its application DLL. A matching filename or version label alone cannot establish the same build.
 
 ## Attribution
 
