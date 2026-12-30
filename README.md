@@ -14,6 +14,8 @@ The [synthetic acceptance plan](Changes/FORK-TEST-PLAN.md) defines six backup re
 
 ## Backup health
 
+The [offline readiness check](Changes/READINESS.md) tests access to selected folders, measures available disk space and checks the saved Windows process reference when provided. It reports configuration file presence without reading the settings. Both diagnostic tools run separately from the desktop application.
+
 The [read-only backup checker](Changes/BACKUP-HEALTH.md) reports whether the newest matching ZIP passes structural and payload checks. When it fails, the checker can identify an older readable candidate across up to four directories. It runs independently of the Windows application using Python 3.11 or later. A game restore still needs separate verification.
 
 ## What operators can review

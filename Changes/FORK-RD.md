@@ -6,6 +6,16 @@
 
 This register covers the Scrufboy Windows fork. The register proposes work and acceptance tests. It makes no change to the Windows release. Versioned release notes describe what maintainers report shipping. Pull requests and issue descriptions supply design leads. A fix elsewhere is a reason to test this fork before assigning a defect.
 
+## Tools available in this branch
+
+| Question | Check | Limits |
+| --- | --- | --- |
+| Can the selected server's directories be listed? Is there enough space? Does a saved process reference still match? | [Offline readiness check](READINESS.md) with 13 tests | The operator supplies the locations and optional process reference. The check does not read settings, establish write access or authorize a restart. |
+| Is the newest backup readable? Is there an older usable candidate? | [Backup health check](BACKUP-HEALTH.md) with 15 tests | ZIP integrity and bounded fallback search only. A separate restore test must confirm the game can use the contents. |
+| How will we verify the schedule display and Steam branch handling? | [Acceptance plan](FORK-TEST-PLAN.md) | Six backup cases and five Steam cases remain proposed. |
+
+Both checks run separately from the Windows manager. Neither changes the live application, settings or services.
+
 ## Existing behavior to preserve
 
 | Area | Evidence in this fork | Remaining question |
