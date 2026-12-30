@@ -1,6 +1,6 @@
 # Scrufboy LWC manager. Build and verify only. No install or manager launch.
 [CmdletBinding()]
-param()
+param([switch]$Candidate)
 $ErrorActionPreference='Stop'
 if ($PSScriptRoot -ne '<OWNER_BUILD_ROOT>' -or
     (git -C $PSScriptRoot branch --show-current) -cne 'Scrufboy') {throw 'Use the canonical Scrufboy branch.'}
@@ -49,4 +49,27 @@ try {
   $mode=if ($hash -eq $release){'verify-installed'}else{'verify'}
   Invoke-CheckedBuildStep $python @('-B','.\Scrufboy-Package.py',$mode)
   'Scrufboy build verified.'
+  if ($Candidate) {
+    if ($hash -ne $release) {throw 'A verified installation is required for candidate checks.'}
+    $dir=Join-Path $PSScriptRoot 'Changes\obj\Candidate'
+    $flags=$cliFlags+@('-p:ScrufboyUpgrade=true','-p:DefineConstants=SCRUFBOY_UPGRADE','-p:AppendTargetFrameworkToOutputPath=false')
+    foreach ($project in 'Changes','Verification','ReleaseCheck','Validation') {
+      $out=Join-Path $dir $project
+      Invoke-CheckedBuildStep $dotnet (@('build',".\$project\$project.csproj",'--configfile',"$PSScriptRoot\NuGet.Config")+$flags+@("-p:OutputPath=$out/","-p:IntermediateOutputPath=$dir\obj\$project/"))
+      if ($project -eq 'Changes') {continue}
+      if ($project -eq 'ReleaseCheck') {
+        $result=Invoke-CheckedBuildStep $dotnet @("$out\$project.dll")
+        $result
+        $line=@($result | Where-Object {$_ -cmatch '^Checked candidate [0-9A-F]{64}$'})
+        if ($line.Count -ne 1) {throw 'Expected a single verified candidate.'}
+        $digest=$line[0].Split(' ')[-1]
+        if ((Get-FileHash -LiteralPath "$dir\WindowsGSM.candidate-$digest.dll").Hash -cne $digest) {throw 'Candidate changed.'}
+      } elseif ($project -eq 'Validation') {
+        Invoke-CheckedBuildStep $dotnet @("$out\$project.dll",$digest)
+      } else {
+        Invoke-CheckedBuildStep $dotnet @("$out\$project.dll")
+      }
+    }
+    "Candidate passed offline checks only. Not packaged or installed. SHA256 $digest"
+  }
 } finally {Pop-Location}

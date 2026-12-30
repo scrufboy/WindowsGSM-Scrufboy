@@ -41,6 +41,9 @@ namespace WindowsGSM
         }
         public async Task<bool> Server_BeginStop(ServerTable server, Process p)
         {
+#if SCRUFBOY_UPGRADE
+            return await ScrufExclusiveStop(server, p);
+#else
             var metadata = GetServerMetadata(server.ID);
             bool restart = metadata.ServerStatus == ServerStatus.Restarting;
             bool clean = await Prior_Server_BeginStop(server, p);
@@ -83,6 +86,7 @@ namespace WindowsGSM
             }
             if (!ok) Log(server.ID, "[WARNING] Restart continuing without a new backup.");
             return clean;
+#endif
         }
 
         private bool Refresh_EditConfig_Data(string serverId)
@@ -118,6 +122,11 @@ namespace WindowsGSM
                 string id = row.ID;
                 string saved = ServerConfig.GetSetting(id,"servermaxplayer");
                 if (!scrufUi.ConfirmChange(id,saved,slots,out var mod)) return;
+#if SCRUFBOY_UPGRADE
+                if (!ReferenceEquals(row,ServerGrid.SelectedItem) || id != textbox_EC_ServerID.Text ||
+                    numericUpDown_EC_ServerMaxplayer.Value?.ToString(CultureInfo.InvariantCulture) != slots ||
+                    ServerConfig.GetSetting(id,"servermaxplayer") != saved) return;
+#endif
                 Prior_Button_EditConfig_Save_Click(sender,e);
                 scrufUi.ReadBack(id,slots,mod);
             }
@@ -185,6 +194,9 @@ namespace WindowsGSM
             }
             internal bool ConfirmChange(string id,string saved,string expected,out ScrufboyCapacity mod)
             {
+#if SCRUFBOY_UPGRADE
+                return ConfirmCapacity(id,saved,expected,out mod);
+#else
                 mod=null;
                 if (saved==expected) return true;
                 try { mod=ScrufboyCapacity.Prepare(ServerPath.GetServersServerFiles(id),expected); }
@@ -199,9 +211,13 @@ namespace WindowsGSM
                 return MessageBox.Show(window,prompt,"Scrufboy | Configured slots",MessageBoxButton.OKCancel,MessageBoxImage.Question)==MessageBoxResult.OK &&
                     window.ServerGrid.SelectedItem is ServerTable current && current.ID==id &&
                     ServerConfig.GetSetting(id,"servermaxplayer")==saved;
+#endif
             }
             internal void ReadBack(string id,string expected,ScrufboyCapacity mod)
             {
+#if SCRUFBOY_UPGRADE
+                ReadCapacity(id,expected,mod);
+#else
                 slots.Remove(id);
                 string actual = ServerConfig.GetSetting(id,"servermaxplayer");
                 if (actual != expected) MessageBox.Show(window, "The configured slot count did not save for server #" + id + ".", "LWC Game Server Manager");
@@ -219,6 +235,7 @@ namespace WindowsGSM
                     }
                 }
                 window.ServerGrid.Items.Refresh();
+#endif
             }
             private void SlotClick(object sender, EventArgs e) => window.Dispatcher.BeginInvoke(new Action(EditSlots));
             private void EditSlots()
@@ -233,24 +250,54 @@ namespace WindowsGSM
                     string prompt = "Server #" + id + " configured slots. When Azumatt MaxPlayerCount is installed, you can confirm the mod change before saving.";
                     if (reported != "") prompt += Environment.NewLine + "The game reports " + reported + " slots.";
                     string answer = Interaction.InputBox(prompt, "LWC Game Server Manager",saved).Trim();
+#if SCRUFBOY_UPGRADE
+                    if (answer == "") return;
+#else
                     if (answer == "" || answer == saved) return;
+#endif
                     if (!ScrufboyRules.IsSlotCount(answer)) { MessageBox.Show(window,"Use a whole number from 1 to 100000."); return; }
                     if (window.ServerGrid.SelectedItem is not ServerTable current || current.ID != id ||
                         ServerConfig.GetSetting(id,"servermaxplayer") != saved)
                     { MessageBox.Show(window,"The selection or saved capacity changed. Reopen the editor."); return; }
                     string normalized = int.Parse(answer, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
                     if (!ConfirmChange(id,saved,normalized,out var mod)) return;
+#if SCRUFBOY_UPGRADE
+                    if (!ReferenceEquals(row,window.ServerGrid.SelectedItem) || ServerConfig.GetSetting(id,"servermaxplayer") != saved) return;
+                    if (normalized != saved) ServerConfig.SetSetting(id,"servermaxplayer",normalized);
+                    else if (mod == null) return;
+#else
                     ServerConfig.SetSetting(id,"servermaxplayer",normalized);
+#endif
                     ReadBack(id,normalized,mod);
                 }
                 catch (Exception err) { MessageBox.Show(window, "Unable to save slots (" + err.GetType().Name + ")."); }
             }
             private void ScheduleClick(object sender, EventArgs e) => window.Dispatcher.BeginInvoke(new Action(ShowSchedule));
             private void ScheduleButton(object sender, RoutedEventArgs e) => ShowSchedule();
+#if SCRUFBOY_UPGRADE
+            private async void ShowSchedule()
+            {
+                var row = Selected();
+                if (row == null) return;
+                string id = row.ID;
+                object ticket = pendingSchedule = new object();
+                schedulers.TryGetValue(id,out var source);
+                string latest;
+                try
+                {
+                    latest = await Task.Run(() => ArchiveSummary(id));
+                }
+                catch (Exception e) { latest = "Archive information unavailable (" + e.GetType().Name + ")."; }
+                if (window.Dispatcher.HasShutdownStarted || pendingSchedule != ticket || row.ID != id ||
+                    !ReferenceEquals(row,window.ServerGrid.SelectedItem)) return;
+                schedulers.TryGetValue(id,out var currentSource);
+                if (!ReferenceEquals(source,currentSource)) return;
+#else
             private void ShowSchedule()
             {
                 var row = Selected();
                 if (row == null) return;
+#endif
                 var info = window.GetServerMetadata(row.ID);
                 var now = DateTime.Now;
                 var message = new StringBuilder();
@@ -280,8 +327,14 @@ namespace WindowsGSM
                     if (backup && info.RestartCrontab && next.HasValue)
                         message.AppendLine("Next backup after the clean stop at " + next.Value.ToString("ddd, MMM d HH:mm") + " and before restart.");
                     else message.AppendLine("No backup is scheduled with a restart.");
+#if SCRUFBOY_UPGRADE
+                    string attempt = LastAttempt(id);
+                    if (attempt != null) message.AppendLine("Latest restart attempt    " + attempt);
+                    message.AppendLine(latest);
+#else
                     if (Last.TryGetValue(row.ID,out var last)) message.AppendLine(last);
                     DescribeLatest(row.ID,message);
+#endif
                 }
                 catch (Exception e) { message.AppendLine("Schedule or backup folder unavailable (" + e.GetType().Name + ")."); }
                 MessageBox.Show(window,message.ToString(),"LWC scheduled backups | Server #" + row.ID);
@@ -301,11 +354,25 @@ namespace WindowsGSM
                     }
                 }
                 FileInfo last = null;
+#if SCRUFBOY_UPGRADE
+                var directory = new DirectoryInfo(path);
+                try
+                {
+                    foreach (var file in directory.EnumerateFiles("WGSM-Backup-Server-"+id+"-*.zip"))
+                        if (file.Length > 0 && (last == null || file.LastWriteTimeUtc > last.LastWriteTimeUtc)) last = file;
+                }
+                catch (DirectoryNotFoundException) { message.AppendLine("Backup folder does not exist."); return; }
+#else
                 var directory = new DirectoryInfo(path);
                 if (directory.Exists)
                     foreach (var file in directory.EnumerateFiles("WGSM-Backup-Server-"+id+"-*.zip"))
                         if (last == null || file.LastWriteTimeUtc > last.LastWriteTimeUtc) last = file;
+#endif
+#if SCRUFBOY_UPGRADE
+                message.AppendLine(last == null ? "No nonempty backup ZIP found." : "Latest file (contents unchecked)    " + last.Name + "    " + last.LastWriteTime.ToString("g"));
+#else
                 message.AppendLine(last == null ? "No backup ZIP found." : "Latest ZIP    " + last.Name + "    " + last.LastWriteTime.ToString("g"));
+#endif
             }
         }
     }

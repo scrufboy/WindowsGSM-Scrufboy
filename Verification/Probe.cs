@@ -107,6 +107,10 @@ namespace WindowsGSM
                 Check(blocked,"duplicate mod settings rejected");
                 test.CheckUI();
                 test.CheckRestarts(helper);
+#if SCRUFBOY_UPGRADE
+                MainWindow.CheckCapacityRecovery();
+                test.CheckRestartOwnership(helper);
+#endif
                 Console.WriteLine("Passed "+Count+" checks.");
                 return 0;
             }

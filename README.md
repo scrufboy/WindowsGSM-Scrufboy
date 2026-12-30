@@ -11,6 +11,10 @@
 
 This repository contains **the available C# changes and validation files**. The original Windows build combines those changes with an earlier compiled WindowsGSM application module. The owner retains that module locally. Its original C# source is unavailable. This repository alone cannot build the complete Windows application.
 
+## Core development candidate
+
+The [30 December review](Changes/Upgrade/REVIEW.md) covers one stop operation per server, restart backup ownership, independent ZIP reporting and a retry for a partially saved Valheim slot change. The offline build passed 60 counted checks and the capacity recovery fixture. The CLR prepared 73 linked methods. The candidate still targets .NET 8 and has no public application binary.
+
 ## Engineering priorities
 
 The [fork R&D register](Changes/FORK-RD.md) compares release notes, issues and proposals with the owner’s existing work. It covers backup reporting, process ownership, Steam branches, mod updates, Discord, diagnostics and .NET 10. Microsoft ended support for [.NET 8](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) on November 10, 2026. The Windows build still uses its pinned runtime. The December 29 offline reproduction matched the release DLL and verified all 31 original resources and 471 other bundle entries.

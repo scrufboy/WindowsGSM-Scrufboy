@@ -6,6 +6,7 @@
     <DebugType>none</DebugType><StartupObject>WindowsGSM.Probe</StartupObject>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\Changes\Upgrade\*.cs" Condition="'$(ScrufboyUpgrade)'=='true'" />
     <Compile Include="..\Changes\Tray.cs" />
     <Compile Include="..\Changes\Operations.cs" />
     <Compile Include="..\Changes\ScrufboyRules.cs" />

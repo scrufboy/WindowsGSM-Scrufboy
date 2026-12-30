@@ -10,6 +10,8 @@
     <NoWarn>CS0649;CS0169</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Upgrade/**/*.cs" />
+    <Compile Include="Upgrade/*.cs" Exclude="Upgrade/*Tests.cs" Condition="'$(ScrufboyUpgrade)'=='true'" />
     <Reference Include="MahApps.Metro"><HintPath>$(ScrufboyFramework)\MahApps.Metro.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="ControlzEx"><HintPath>$(ScrufboyFramework)\ControlzEx.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="NCrontab.Signed"><HintPath>$(ScrufboyFramework)\NCrontab.Signed.dll</HintPath><Private>false</Private></Reference>

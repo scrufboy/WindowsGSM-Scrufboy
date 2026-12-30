@@ -7,7 +7,12 @@ var work = Path.GetFullPath(@"<OWNER_BUILD_ROOT>");
 var baseline=Path.Combine(work,"Base");
 
 string module=Path.Combine(baseline,"Scrufboy-20261201.module");
+#if SCRUFBOY_UPGRADE
+var review=Path.Combine(work,@"Changes\obj\Candidate");
+string changes=Path.Combine(review,@"Changes\ScrufboyChanges.dll");
+#else
 string changes=Path.Combine(work,@"Changes\bin\Release\net8.0-windows8.0\ScrufboyChanges.dll");
+#endif
 string Hash(string path){using var input=File.OpenRead(path);return Convert.ToHexString(SHA256.HashData(input));}
 void Require(bool ok,string what){if(!ok)throw new InvalidDataException(what);}
 
@@ -95,8 +100,22 @@ var bytes=memory.ToArray();
 string candidate=Convert.ToHexString(SHA256.HashData(bytes));
 Console.WriteLine("Scrufboy DLL SHA256 "+candidate);
 string dest=Path.Combine(work,"Release","WindowsGSM.dll");
+#if SCRUFBOY_UPGRADE
+Require(Hash(dest)=="4BFAE8EF5658D1A02500E4FAE9746DB9475D383E95FC925161C64F3561DBBE3B","Release guard failed");
+Require(Hash(dest)!=candidate,"Candidate lacks changes");
+string file=Path.Combine(review,"WindowsGSM.candidate-"+candidate+".dll");
+if(!File.Exists(file))
+{
+    using var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+    output.Write(bytes);
+}
+Require(Hash(file)==candidate,"Candidate content mismatch");
+Console.WriteLine("Checked candidate "+candidate);
+#else
 Require(candidate=="4BFAE8EF5658D1A02500E4FAE9746DB9475D383E95FC925161C64F3561DBBE3B","Release DLL does not match the approved Scrufboy build");
 Require(!File.Exists(dest) || Hash(dest)==candidate,"A different reviewed DLL exists. Preserve it until the changes are reviewed.");
 if (!File.Exists(dest))File.WriteAllBytes(dest,bytes);
 Require(Hash(dest)==candidate,"DLL write failed");
 Console.WriteLine("Verified Scrufboy release library.");
+
+#endif

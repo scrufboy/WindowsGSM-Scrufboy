@@ -1,10 +1,10 @@
 # LWC Game Server Manager · Windows fork R&D register
 
-**Prototype the backup display first.** Show the outcome of the current restart backup separately from the newest ZIP on disk. An older archive can still be present when today's backup fails and the server restarts. The existing Windows hooks expose enough information to make that distinction.
+**30 December candidate.** The [offline review build](Upgrade/REVIEW.md) implements per-server stop reservations, restart ownership checks, separate archive and attempt reporting, and retry of partially saved slot changes. It has passed the linked offline checks. The installed release remains unchanged.
 
 **Plan the runtime migration in parallel.** [Microsoft's lifecycle table](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) lists November 10, 2026 as the end of support for .NET 8 and November 14, 2028 for .NET 10 LTS. The pinned Windows build still targets .NET 8. Changing the target of the extension library alone cannot upgrade the bundled runtime.
 
-This register covers the Scrufboy Windows fork. The register proposes work and acceptance tests. It makes no change to the Windows release. Versioned release notes describe what maintainers report shipping. Pull requests and issue descriptions supply design leads. A fix elsewhere is a reason to test this fork before assigning a defect.
+This register covers the Scrufboy Windows fork. The register tracks work and acceptance tests. It makes no change to the Windows release. Versioned release notes describe what maintainers report shipping. Pull requests and issue descriptions supply design leads. A fix elsewhere is a reason to test this fork before assigning a defect.
 
 ## Tools available in this branch
 
