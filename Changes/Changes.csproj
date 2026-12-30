@@ -8,6 +8,8 @@
     <DebugType>none</DebugType>
     <Optimize>false</Optimize>
     <NoWarn>CS0649;CS0169</NoWarn>
+    <!-- The independent Node projects have their own hosts and build products. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Electron/**;Strapi/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Upgrade/**/*.cs" />
@@ -16,4 +18,7 @@
     <Reference Include="ControlzEx"><HintPath>$(ScrufboyFramework)\ControlzEx.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="NCrontab.Signed"><HintPath>$(ScrufboyFramework)\NCrontab.Signed.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
+  <PropertyGroup Condition="'$(ScrufboyRuntime10)'=='true'">
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
 </Project>

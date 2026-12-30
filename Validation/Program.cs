@@ -8,6 +8,11 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
 using System.Collections.Generic;
+#if SCRUFBOY_RUNTIME10
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
+using System.Runtime.InteropServices;
+#endif
 
 internal static class Validation
 {
@@ -21,6 +26,9 @@ internal static class Validation
         if(args.Length!=1 || args[0].Length!=64 || !args[0].All(Uri.IsHexDigit)) throw new InvalidDataException("Candidate ID required");
         release=Path.Combine(Root,@"Changes\obj\Candidate","WindowsGSM.candidate-"+args[0]+".dll");
         if(Hash(release)!=args[0]) throw new InvalidDataException("Candidate changed");
+#if SCRUFBOY_RUNTIME10
+        CheckMetadata(release);
+#endif
 #else
         if(args.Length!=0) throw new InvalidDataException("Release check takes no arguments");
 #endif
@@ -31,6 +39,45 @@ internal static class Validation
         };
         return Prepare(release);
     }
+#if SCRUFBOY_RUNTIME10
+    // Read only ECMA metadata and embedded resources. Never load the owner input
+    // into the application load context or execute an application entry point.
+    private static void CheckMetadata(string candidate)
+    {
+        if (Environment.Version != new Version(10,0,16) || RuntimeInformation.ProcessArchitecture != Architecture.X64 ||
+            typeof(System.Windows.Window).Assembly.GetName().Version?.Major != 10)
+            throw new InvalidDataException("Expected x64 CLR 10.0.16 and Windows Desktop 10");
+        static (Guid id,string name,string[] references,Dictionary<string,string> resources) Read(string file)
+        {
+            using var input=File.OpenRead(file);
+            using var pe=new PEReader(input);
+            var meta=pe.GetMetadataReader();
+            var references=meta.AssemblyReferences.Select(h=>meta.GetString(meta.GetAssemblyReference(h).Name))
+                .OrderBy(s=>s,StringComparer.Ordinal).ToArray();
+            var directory=pe.PEHeaders.CorHeader.ResourcesDirectory;
+            var block=pe.GetSectionData(directory.RelativeVirtualAddress);
+            var resources=new Dictionary<string,string>(StringComparer.Ordinal);
+            foreach(var handle in meta.ManifestResources)
+            {
+                var entry=meta.GetManifestResource(handle);
+                if(!entry.Implementation.IsNil) continue;
+                int offset=checked((int)entry.Offset);
+                var reader=block.GetReader(offset,checked(directory.Size-offset));
+                int count=reader.ReadInt32();
+                resources.Add(meta.GetString(entry.Name),Convert.ToHexString(SHA256.HashData(reader.ReadBytes(count))));
+            }
+            return (meta.GetGuid(meta.GetModuleDefinition().Mvid),meta.GetString(meta.GetAssemblyDefinition().Name),references,resources);
+        }
+        var owner=Read(Path.Combine(Root,@"Base\Scrufboy-20261201.module"));
+        var linked=Read(candidate);
+        if(owner.name!="WindowsGSM" || owner.name!=linked.name || owner.id!=linked.id ||
+           !owner.references.SequenceEqual(linked.references) || owner.resources.Count==0 ||
+           owner.resources.Count!=linked.resources.Count ||
+           owner.resources.Any(pair=>!linked.resources.TryGetValue(pair.Key,out var digest) || digest!=pair.Value))
+            throw new InvalidDataException("Owner identity, references or embedded resources changed");
+        Console.WriteLine($".NET {Environment.Version} x64 matched the owner module ID, {owner.references.Length} assembly reference names and {owner.resources.Count} resource hashes.");
+    }
+#endif
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int Prepare(string release)
     {

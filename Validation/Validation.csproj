@@ -8,4 +8,7 @@
   <Reference Include="MahApps.Metro"><HintPath>..\Base\MahApps.Metro.dll</HintPath><Private>false</Private></Reference>
   <Reference Include="ControlzEx"><HintPath>..\Base\ControlzEx.dll</HintPath><Private>false</Private></Reference>
  </ItemGroup>
+  <PropertyGroup Condition="'$(ScrufboyRuntime10)'=='true'">
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
 </Project>

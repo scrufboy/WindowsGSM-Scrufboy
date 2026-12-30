@@ -80,6 +80,11 @@ namespace WindowsGSM
         {
             try
             {
+#if SCRUFBOY_RUNTIME10
+                if(Environment.Version!=new Version(10,0,16) || !Environment.Is64BitProcess || typeof(Window).Assembly.GetName().Version?.Major!=10)
+                    throw new Exception("Expected the isolated .NET 10.0.16 Windows Desktop runtime.");
+                Console.WriteLine("Windows Desktop fixtures on .NET "+Environment.Version);
+#endif
                 using var helper=Process.Start(new ProcessStartInfo {FileName=Environment.ProcessPath,Arguments="--version",UseShellExecute=false,CreateNoWindow=true});
                 if(helper==null || !helper.WaitForExit(7000) || helper.ExitCode!=0) throw new Exception("SDK process fixture failed");
                 var test=new MainWindow();

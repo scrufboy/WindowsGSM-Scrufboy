@@ -1,6 +1,6 @@
 # Scrufboy LWC manager. Build and verify only. No install or manager launch.
 [CmdletBinding()]
-param([switch]$Candidate)
+param([switch]$Candidate,[switch]$DotNet10Check)
 $ErrorActionPreference='Stop'
 if ($PSScriptRoot -ne '<OWNER_BUILD_ROOT>' -or
     (git -C $PSScriptRoot branch --show-current) -cne 'Scrufboy') {throw 'Use the canonical Scrufboy branch.'}
@@ -36,6 +36,55 @@ function Invoke-CheckedBuildStep([string]$Program,[string[]]$Parameters) {
   & $Program @Parameters
   if ($LASTEXITCODE -ne 0){throw "Release check failed ($LASTEXITCODE)"}
 }
+function Invoke-DotNet10Check([string]$CandidateDigest) {
+  # Only the .NET 8 linker may produce a candidate. This path never links or packages.
+  $candidateFile=Join-Path $PSScriptRoot "Changes\obj\Candidate\WindowsGSM.candidate-$CandidateDigest.dll"
+  if ($CandidateDigest -cnotmatch '^[A-F0-9]{64}$' -or (Get-FileHash -LiteralPath $candidateFile).Hash -cne $CandidateDigest) {
+    throw 'Missing verified candidate for the .NET 10 check.'
+  }
+  $root10=Join-Path $env:LOCALAPPDATA '<OWNER_DOTNET10_DIR>'
+  $host10=Join-Path $root10 'dotnet.exe'
+  $work=Join-Path $PSScriptRoot ('Changes\obj\DotNet10Check-'+[Guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $work | Out-Null
+  $prior=@{DOTNET_ROOT=$env:DOTNET_ROOT; DOTNET_CLI_HOME=$env:DOTNET_CLI_HOME; NUGET_PACKAGES=$env:NUGET_PACKAGES}
+  try {
+    $env:DOTNET_ROOT=$root10
+    $env:DOTNET_CLI_HOME=Join-Path $work 'cli'
+    $env:NUGET_PACKAGES=Join-Path $work 'packages'
+    if ((& $host10 --version) -cne '10.0.405') {throw 'Expected the side-by-side .NET SDK 10.0.405.'}
+    foreach ($runtime in 'Microsoft.NETCore.App','Microsoft.WindowsDesktop.App') {
+      if (!(Test-Path -LiteralPath "$root10\shared\$runtime\10.0.16" -PathType Container)) {
+        throw "Missing $runtime 10.0.16"
+      }
+    }
+    '.NET 10 compatibility check using SDK 10.0.405. Isolated output: '+$work
+    $flags=$cliFlags+@('-p:ScrufboyUpgrade=true','-p:DefineConstants=SCRUFBOY_UPGRADE%3BSCRUFBOY_RUNTIME10',
+      '-p:ScrufboyRuntime10=true','-p:AppendTargetFrameworkToOutputPath=false')
+    foreach ($project in 'Changes','Verification','Validation') {
+      $out=Join-Path $work $project
+      $obj=Join-Path $work "obj\$project"
+      Invoke-CheckedBuildStep $host10 (@('build',".\$project\$project.csproj",'--configfile',"$PSScriptRoot\NuGet.Config")+
+        $flags+@("-p:OutputPath=$out/","-p:IntermediateOutputPath=$obj/build/","-p:MSBuildProjectExtensionsPath=$obj/"))
+      if ($project -eq 'Changes') {
+        '.NET 10 unlinked change library SHA256 '+(Get-FileHash -LiteralPath "$out\ScrufboyChanges.dll").Hash
+      } else {
+        if ($project -eq 'Verification') {
+          $report=Invoke-CheckedBuildStep $host10 @("$out\Verification.dll")
+          $runtimeProof='^Windows Desktop fixtures on \.NET 10\.0\.16$'
+        } else {
+          $report=Invoke-CheckedBuildStep $host10 @("$out\Validation.dll",$CandidateDigest)
+          $runtimeProof='^\.NET 10\.0\.16 x64 matched the owner module ID, '
+        }
+        $report
+        if (!($report -cmatch $runtimeProof)) {throw "Missing .NET 10 runtime evidence from $project."}
+      }
+    }
+    if ((Get-FileHash -LiteralPath $candidateFile).Hash -cne $CandidateDigest) {throw 'Candidate changed during the .NET 10 check.'}
+    ".NET 10 offline compatibility checks passed for unchanged .NET 8 candidate $CandidateDigest. No host migration or install."
+  } finally {
+    foreach ($entry in $prior.GetEnumerator()) { [Environment]::SetEnvironmentVariable($entry.Key,$entry.Value,'Process') }
+  }
+}
 Push-Location -LiteralPath $PSScriptRoot
 try {
   if ((& $dotnet --version) -ne '8.0.428') {throw 'Expected .NET SDK 8.0.428'}
@@ -49,7 +98,7 @@ try {
   $mode=if ($hash -eq $release){'verify-installed'}else{'verify'}
   Invoke-CheckedBuildStep $python @('-B','.\Scrufboy-Package.py',$mode)
   'Scrufboy build verified.'
-  if ($Candidate) {
+  if ($Candidate -or $DotNet10Check) {
     if ($hash -ne $release) {throw 'A verified installation is required for candidate checks.'}
     $dir=Join-Path $PSScriptRoot 'Changes\obj\Candidate'
     $flags=$cliFlags+@('-p:ScrufboyUpgrade=true','-p:DefineConstants=SCRUFBOY_UPGRADE','-p:AppendTargetFrameworkToOutputPath=false')
@@ -71,5 +120,6 @@ try {
       }
     }
     "Candidate passed offline checks only. Not packaged or installed. SHA256 $digest"
+    if ($DotNet10Check) {Invoke-DotNet10Check $digest}
   }
 } finally {Pop-Location}

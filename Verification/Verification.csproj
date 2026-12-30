@@ -13,4 +13,7 @@
     <Compile Include="..\Changes\Capacity.cs" />
     <Reference Include="NCrontab.Signed"><HintPath>$(ScrufboyFramework)\NCrontab.Signed.dll</HintPath></Reference>
   </ItemGroup>
+  <PropertyGroup Condition="'$(ScrufboyRuntime10)'=='true'">
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
 </Project>
