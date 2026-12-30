@@ -10,6 +10,10 @@ This is a **source snapshot**. The earlier application survives as a compiled in
 
 The [fork R&D register](Changes/FORK-RD.md) compares release notes, issues and proposals with the owner’s existing work. It covers backup reporting, process ownership, Steam branches, mod updates, Discord, diagnostics and .NET 10. Microsoft ended support for [.NET 8](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) on November 10, 2026. The Windows build still uses its pinned runtime. The December 29 offline reproduction matched the release DLL and verified all 31 original resources and 471 other bundle entries.
 
+## Backup health
+
+The [read-only backup checker](Changes/BACKUP-HEALTH.md) reports whether the newest matching ZIP passes structural and payload checks. When it fails, the checker can identify an older readable candidate across up to four directories. It runs independently of the Windows application using Python 3.11 or later. A game restore still needs separate verification.
+
 ## What operators can review
 
 | Workflow | What the project records show |
