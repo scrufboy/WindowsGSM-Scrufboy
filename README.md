@@ -6,6 +6,10 @@ LWC Game Server Manager is Scrufboy’s WindowsGSM fork for running dedicated ga
 
 This is a **source snapshot**. The earlier application survives as a compiled input. This release includes the available C# changes and validation files. It cannot build or install a complete manager on its own.
 
+## Engineering priorities
+
+The [fork R&D register](Changes/FORK-RD.md) compares release notes, issues and proposals with the owner’s existing work. It covers backup reporting, process ownership, Steam branches, mod updates, Discord, diagnostics and .NET 10. Microsoft ended support for [.NET 8](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) on November 10, 2026. The Windows build still uses its pinned runtime. The December 29 offline reproduction matched the release DLL and verified all 31 original resources and 471 other bundle entries.
+
 ## What operators can review
 
 | Workflow | What the project records show |
