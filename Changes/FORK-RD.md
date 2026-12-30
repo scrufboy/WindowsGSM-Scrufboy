@@ -12,9 +12,20 @@ This register covers the Scrufboy Windows fork. The register proposes work and a
 | --- | --- | --- |
 | Can the selected server's directories be listed? Is there enough space? Does a saved process reference still match? | [Offline readiness check](READINESS.md) with 13 tests | The operator supplies the locations and optional process reference. The check does not read settings, establish write access or authorize a restart. |
 | Is the newest backup readable? Is there an older usable candidate? | [Backup health check](BACKUP-HEALTH.md) with 15 tests | ZIP integrity and bounded fallback search only. A separate restore test must confirm the game can use the contents. |
-| How will we verify the schedule display and Steam branch handling? | [Acceptance plan](FORK-TEST-PLAN.md) | Six backup cases and five Steam cases remain proposed. |
+| How will we verify the schedule display and Steam branch handling? | [Acceptance plan](FORK-TEST-PLAN.md) | Six backup cases and five Steam cases have offline decision models. Windows integration remains pending. |
 
-Both checks run separately from the Windows manager. Neither changes the live application, settings or services.
+The diagnostic tools and decision models run separately from the Windows manager. They leave the live application, settings and services unchanged.
+
+## What carries over from the Electron preview
+
+The Windows and Electron managers have separate process and data owners. The following comparisons use [Serves-U-Right dev.6](https://github.com/scrufboy/Serves-U-Right/releases/tag/v0.1.0-dev.6) as a working reference. A preview test does not certify the Windows executable.
+
+| Area | Demonstrated in the preview | Decision for this Windows fork |
+| --- | --- | --- |
+| Backup failure | The [operation handler](https://github.com/scrufboy/Serves-U-Right/blob/v0.1.0-dev.6/engine/manager.js) waits for the stop snapshot before updating or relaunching. | Keep the current Windows restart policy visible. Show a failed backup separately from an older readable ZIP. Add an explicit policy for stopping after backup failure before enabling automatic updates. |
+| Steam branches | The [installer](https://github.com/scrufboy/Serves-U-Right/blob/v0.1.0-dev.6/engine/installer.js) checks named public branches, the local manifest and prior build receipts. The preview fixes the branch at instance creation. | Require the installed variant, requested branch and verified content to agree before distribution. In-place switching still needs a staged Windows implementation. Test equal build IDs with different content. |
+| Mods | [Valheim review](https://github.com/scrufboy/Serves-U-Right/blob/v0.1.0-dev.6/docs/Mods.md) reads Gale and r2modman profiles and compares package versions with Thunderstore. The importer handles YAML and JSON package lists, streams large assets and protects pinned content. | Retain the existing stopped-server approval flow. Add read-only alerts first. Record whether the package is already installed, staged locally or only published. Never infer dedicated-server compatibility from version order. |
+| Discord and crossplay | [Session and command checks](https://github.com/scrufboy/Serves-U-Right/blob/v0.1.0-dev.6/docs/Integration-gaps.md) distinguish a PlayFab registration from a confirmed roster. | Preserve the owner's Munin and Ravens routing. Require a fresh roster for empty-server maintenance, and test revoked permission during a queued operation. |
 
 ## Existing behavior to preserve
 

@@ -269,7 +269,7 @@ def scan(directories, server):
     status = "no_matches" if not matches else "no_readable"
     if readable:
         status = "healthy" if readable["rank"] == 1 else "fallback"
-    return {"status": status, "matched": len(matches), "unchecked": len(matches) - len(checked),
+    return {"server": int(server), "status": status, "matched": len(matches), "unchecked": len(matches) - len(checked),
             "newest": checked[0] if checked else None, "last_readable": readable, "checked": checked}
 
 

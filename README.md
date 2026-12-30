@@ -10,7 +10,7 @@ This is a **source snapshot**. The earlier application survives as a compiled in
 
 The [fork R&D register](Changes/FORK-RD.md) compares release notes, issues and proposals with the owner’s existing work. It covers backup reporting, process ownership, Steam branches, mod updates, Discord, diagnostics and .NET 10. Microsoft ended support for [.NET 8](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core) on November 10, 2026. The Windows build still uses its pinned runtime. The December 29 offline reproduction matched the release DLL and verified all 31 original resources and 471 other bundle entries.
 
-The [synthetic acceptance plan](Changes/FORK-TEST-PLAN.md) defines six backup reporting cases and five Steam branch tests. These describe proposed behavior and the hooks each feature needs.
+The [offline acceptance models](Changes/FORK-TEST-PLAN.md) cover six backup reporting scenarios and five Steam branch scenarios. The restart report separates the operator’s last attempt from archive health. The branch model tests updates, retries, validation, distribution and downgrade prevention with simulated files. All 50 diagnostic and model tests passed on Windows. The models do not modify the desktop application.
 
 ## Backup health
 

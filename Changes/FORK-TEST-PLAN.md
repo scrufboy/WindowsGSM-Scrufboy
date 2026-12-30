@@ -2,7 +2,32 @@
 
 A failed restart backup and a readable older ZIP can both be true. The display must preserve both facts.
 
-These [Windows R&D](FORK-RD.md) cases are proposals. Use a fixed clock, fake process identities, stubbed operations and disposable files. Reset fixtures between variants. Record ordered calls, return values, displayed state and file changes. Keep the manager, games, Steam and network out of the test.
+The [Windows R&D](FORK-RD.md) cases below now have executable offline models. The models use a fixed clock, simulated operations and disposable fixtures. Their results describe the proposed behavior. They cannot establish that the installed manager enforces it.
+
+## Run the checks
+
+From the repository root, use Python 3.11 or later. The suite uses the standard library.
+
+```powershell
+python -B .\Changes\test_restart_report.py
+python -B .\Changes\test_branch_policy.py
+```
+
+### Review a backup attempt
+
+A ZIP that was readable yesterday says nothing about the outcome of a restart today. The [restart report](restart_report.py) keeps the attempt, newest ZIP and last readable ZIP separate. In this example, the operator explicitly supplies a failed attempt and its timestamp. Use the real outcome and time from the selected server. If either is unknown, omit both options.
+
+```powershell
+$server = 3
+$health = python -B .\Changes\backup_health.py --server $server --directory "$BackupDirectory"
+$health | python -B .\Changes\restart_report.py --server $server --attempt failed --at 2026-12-29T10:00:00Z --health-stdin
+```
+
+Set `$BackupDirectory` to an absolute path. Regenerate older health reports. The model rejects archive evidence without a matching numeric server ID. Inspect `attempt` and `archive.exit_code` separately. A successful report command means the display was produced. It cannot confirm a successful restart or restore. Without `--health-stdin`, the archive result stays unknown.
+
+### Test a Steam promotion
+
+The [branch model](branch_policy.py) accepts immutable descriptions of the requested selection, an independently trusted release and the files observed in staging. Only an accepted result may advance the simulated installation. A timeout holds the reservation until exit is confirmed. Distribution rechecks the selection, revision, variant, branch and stock before applying an approval. Tests use logical stock markers. No executable runs and no Steam account, network or game files are involved.
 
 ## Restart backup display
 
@@ -21,7 +46,7 @@ These [Windows R&D](FORK-RD.md) cases are proposals. Use a fixed clock, fake pro
 
 ## Steam branch persistence
 
-**Future requirements only.** The [Windows contract](Contract.cs) exposes no Steam installer, remote build, validation or distribution hooks. Use a decision model with a fake installer and stock manifests. Report these as model tests only.
+**Installer integration remains pending.** The [Windows contract](Contract.cs) exposes no Steam installer, remote build, validation or distribution hooks. Use a decision model with a fake installer and stock manifests. Report these as model tests only.
 
 Use one synthetic app and variant. Start A on `public` build 100. Request `beta` build 200. Keep requested branch, installed branch and verified build distinct. Reopen saved state after every operation.
 

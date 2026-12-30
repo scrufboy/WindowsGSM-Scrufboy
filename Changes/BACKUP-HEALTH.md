@@ -19,7 +19,9 @@ Repeat `--directory` for up to four distinct local folders. The tool considers d
 | 2 | `no_matches` or `no_readable` | No matching archives or no passing candidate within the inspection bounds. |
 | 3 | `error` | Check the arguments, local directory, inventory limits or owner identity. |
 
-One JSON object reports `matched`, `unchecked`, `checked`, `newest` and `last_readable`. Each checked entry has a one-based `rank`, one-based directory argument `source`, modification time `mtime_ns` in Unix nanoseconds and a status. A readable entry includes file count and uncompressed byte count. No filenames, paths, archive contents or exception details appear. Error reports contain only a status and reason.
+Each non-error JSON report includes a numeric `server` ID. The [restart report](FORK-TEST-PLAN.md#review-a-backup-attempt) uses it to reject mismatched or untagged archive evidence. Regenerate reports prepared before this field was added.
+
+The report includes `matched`, `unchecked`, `checked`, `newest` and `last_readable`. Each checked entry has a one-based `rank`, one-based directory argument `source`, modification time `mtime_ns` in Unix nanoseconds and a status. A readable entry includes file count and uncompressed byte count. No filenames, paths, archive contents or exception details appear. Error reports contain only a status and reason.
 
 A failed entry can be `unsafe`, `corrupt`, `unsupported`, `unreadable`, `changed`, `empty` or `limit`. A limit or unsupported format calls for separate review. Do not discard an archive based on this report.
 

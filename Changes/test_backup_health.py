@@ -65,6 +65,8 @@ class HealthChecks(unittest.TestCase):
         code, report = self.cli()
         self.assertEqual(code, 0)
         self.assertEqual(report["status"], "healthy")
+        self.assertIs(type(report["server"]), int)
+        self.assertEqual(report["server"], 3)
         self.assertEqual(report["newest"], report["last_readable"])
         self.assertEqual(report["newest"]["files"], 2)
         self.assertEqual(report["newest"]["bytes"], 600002)
@@ -83,6 +85,7 @@ class HealthChecks(unittest.TestCase):
         code, report = self.cli("--directory", str(self.folder), "--directory", str(other), "--server", "3")
         self.assertEqual(code, 1)
         self.assertEqual(report["status"], "fallback")
+        self.assertEqual(report["server"], 3)
         self.assertEqual(report["matched"], 2)
         self.assertEqual(report["newest"]["status"], "corrupt")
         self.assertEqual(report["last_readable"]["rank"], 2)
@@ -97,6 +100,7 @@ class HealthChecks(unittest.TestCase):
         code, report = self.cli()
         self.assertEqual(code, 2)
         self.assertEqual(report["status"], "no_matches")
+        self.assertEqual(report["server"], 3)
         self.assertIsNone(report["newest"])
 
     def test_unsafe_member_paths_and_collisions(self):
@@ -180,6 +184,7 @@ class HealthChecks(unittest.TestCase):
         with patch.object(health, "MAX_CHECKS", 2):
             code, report = self.cli()
             self.assertEqual((code, report["status"], report["unchecked"]), (2, "no_readable", 2))
+            self.assertEqual(report["server"], 3)
         with patch.object(health, "SECONDS", 0):
             code, report = self.cli()
             self.assertEqual((code, report["reason"]), (3, "limit"))
