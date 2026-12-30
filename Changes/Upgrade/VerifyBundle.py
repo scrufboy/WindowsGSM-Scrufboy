@@ -1,13 +1,38 @@
-"""Verify the checked v8 candidate against the exact installed Scrufboy host in memory.
+"""Verify the checked v8 candidate against the reproduced Scrufboy reference host in memory.
 
 Only invoked after the normal offline package and candidate checks. No executable
 is emitted. The separate v10 overlay cannot be inserted into this v8 host.
 """
+from contextlib import contextmanager
 import mmap
 import re
 import runpy
 import sys
 from pathlib import Path
+
+
+@contextmanager
+def reference_host(root, p):
+    """Reconstruct the pinned .NET 8 host in memory from the offline owner inputs."""
+    require = p["require"]
+    template = root / "Base" / "Scrufboy.runtime"
+    signature = b"Scrufboy LWC runtime v1\0"
+    require(p["filehash"](template) == "61C57FCD60C3F4FB956DBC8BD94CEB3C838D0DCC9650A1FC501A97B335AFAB18",
+            "Owner runtime changed")
+    owned = (root / "Release" / "WindowsGSM.dll").read_bytes()
+    require(p["digest"](owned) == p["approvedModule"], "Release module changed")
+    with template.open("rb") as stream, mmap.mmap(-1, template.stat().st_size - len(signature)) as data:
+        require(stream.read(len(signature)) == signature, "Invalid template signature")
+        while block := stream.read(1048576):
+            data.write(block)
+        parts = p["parse"](data)
+        require(parts[5] == b"" and [e[2] for e in parts[4] if e[0] == b"WindowsGSM.dll"] == [0],
+                "Owner template is not empty")
+        size = len(data) + len(owned) + len("Scrufboy_") + 32
+        with mmap.mmap(-1, size) as host:
+            actual = p["package"](data, parts, owned, "Scrufboy_", host)
+            require(actual == p["approvedRelease"] and host.tell() == size, "Reference host mismatch")
+            yield host
 
 
 def verify(sha):
@@ -19,7 +44,7 @@ def verify(sha):
     require(candidate.resolve() == candidate and candidate.is_file(), "Missing or linked candidate")
     module = candidate.read_bytes()
     require(digest(module) == sha and sha != p["approvedModule"], "Unverified candidate")
-    with p["installed"].open("rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as src:
+    with reference_host(root, p) as src:
         require(digest(src) == p["approvedRelease"], "Host changed")
         original = parse(src)
         marker, offset, _, _, entries, identity = original

@@ -1,6 +1,7 @@
 # Scrufboy LWC manager. Build and verify only. No install or manager launch.
 [CmdletBinding()]
-param([switch]$Candidate,[switch]$DotNet10Check,[switch]$Package10)
+param([switch]$Candidate,[switch]$DotNet10Check,[switch]$Package10,[switch]$Reproduce10)
+if($Reproduce10){$Package10=$true}
 if($Package10){$DotNet10Check=$true}
 $ErrorActionPreference='Stop'
 if ($PSScriptRoot -ne '<OWNER_BUILD_ROOT>' -or
@@ -16,7 +17,18 @@ $inputs=@{
 $release='911AF52E21F85EB5CD0F0F78DB8068486478775AA19BDE265E416EEB8B6E4D9D'
 $live='<OWNER_INSTALL_ROOT>\WindowsGSM.exe'
 $hash=if (Test-Path -LiteralPath $live) {(Get-FileHash -LiteralPath $live).Hash}else{''}
-if ($hash -and $hash -ne $release) {throw 'Unrecognized installation.'}
+# Approved December 30 deployment. Keep the .NET 8 identity for offline reproduction only.
+$active10='F618503D6798C8E85453214222A6794D0644498F474EF173E79B31D7980792B7'
+if ($hash -and $hash -cne $active10) {throw 'Unrecognized installation.'}
+if ($hash) {
+  $reviewed=Join-Path $PSScriptRoot ("Release\Scrufboy10-"+$active10+'.package')
+  foreach($path in $live,$reviewed){
+    $entry=Get-Item -LiteralPath $path -Force
+    if($entry.LinkType -or $entry.Length -ne 217032776 -or (Get-FileHash -LiteralPath $path).Hash -cne $active10){
+      throw 'Deployment differs from the approved .NET 10 release.'
+    }
+  }
+}
 $env:ScrufboyFramework=Join-Path $PSScriptRoot 'Base'
 foreach ($entry in $inputs.GetEnumerator()){
   if ((Get-FileHash -LiteralPath (Join-Path $env:ScrufboyFramework $entry.Key)).Hash -ne $entry.Value) {throw "Unexpected input $($entry.Key)"}
@@ -38,7 +50,7 @@ function Invoke-CheckedBuildStep([string]$Program,[string[]]$Parameters) {
   if ($LASTEXITCODE -ne 0){throw "Release check failed ($LASTEXITCODE)"}
 }
 function Invoke-DotNet10Check([string]$CandidateDigest) {
-  # Keep the .NET 10 experiment separate from the .NET 8 candidate and release.
+  # Keep the .NET 10 build separate from the .NET 8 candidate and release.
   $candidateFile=Join-Path $PSScriptRoot "Changes\obj\Candidate\WindowsGSM.candidate-$CandidateDigest.dll"
   if ($CandidateDigest -cnotmatch '^[A-F0-9]{64}$' -or (Get-FileHash -LiteralPath $candidateFile).Hash -cne $CandidateDigest) {
     throw 'Missing verified candidate for the .NET 10 check.'
@@ -124,9 +136,18 @@ function Invoke-DotNet10Check([string]$CandidateDigest) {
     if ((Get-FileHash -LiteralPath $candidateFile).Hash -cne $CandidateDigest) {throw 'Candidate changed during the .NET 10 check.'}
     if ($Package10) {
       & "$PSScriptRoot\Changes\Upgrade\Package10.ps1" -Work $work -Digest $linkedDigest
+      if($Reproduce10){
+        $rebuilt=Join-Path $work 'Scrufboy10.package'
+        if ($linkedDigest -cne '4A86C987A14D328E8834EB501879F848FD06B316FEE0DBCC9DF27F0F723405E5' -or
+            (Get-FileHash -LiteralPath $rebuilt).Hash -cne $active10 -or
+            (Get-FileHash -LiteralPath $live).Hash -cne $active10) {
+          throw 'Reproduction differs from the installed .NET 10 package.'
+        }
+        "Reproduced the installed .NET 10 release byte for byte. SHA256 $active10"
+      }
     }
-    "Experimental .NET 10 overlay linked and CLR checked. SHA256 $linkedDigest"
-    ".NET 10 offline compatibility checks passed for unchanged .NET 8 candidate $CandidateDigest. No host migration or install."
+    ".NET 10 overlay linked and CLR checked. SHA256 $linkedDigest"
+    ".NET 10 offline compatibility checks passed for unchanged .NET 8 candidate $CandidateDigest. No live changes."
   } finally {
     foreach ($entry in $prior.GetEnumerator()) { [Environment]::SetEnvironmentVariable($entry.Key,$entry.Value,'Process') }
   }
@@ -141,11 +162,11 @@ try {
     $framework=if ($project -eq 'ReleaseCheck'){'net8.0'}else{'net8.0-windows8.0'}
     Invoke-CheckedBuildStep $dotnet @(".\$project\bin\Release\$framework\$project.dll")
   }
-  $mode=if ($hash -eq $release){'verify-installed'}else{'verify'}
+  $mode='verify'
   Invoke-CheckedBuildStep $python @('-B','.\Scrufboy-Package.py',$mode)
   'Scrufboy build verified.'
   if ($Candidate -or $DotNet10Check) {
-    if ($hash -ne $release) {throw 'A verified installation is required for candidate checks.'}
+    if ($hash -cne $active10) {throw 'A verified installation is required for candidate checks.'}
     $dir=Join-Path $PSScriptRoot 'Changes\obj\Candidate'
     $flags=$cliFlags+@('-p:ScrufboyUpgrade=true','-p:DefineConstants=SCRUFBOY_UPGRADE','-p:AppendTargetFrameworkToOutputPath=false')
     foreach ($project in 'Changes','Verification','ReleaseCheck','Validation') {

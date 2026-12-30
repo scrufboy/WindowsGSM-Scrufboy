@@ -67,7 +67,13 @@ if((Get-FileHash -LiteralPath $stage).Hash -cne $release -or (Get-FileHash -Lite
     throw 'Final digest mismatch'
 }
 Assert-ClosedManager
-[IO.File]::Move($stage,$live,$true)
+$wasReadOnly=(Get-Item -LiteralPath $live -Force).IsReadOnly
+try {
+    if($wasReadOnly){ (Get-Item -LiteralPath $live -Force).IsReadOnly=$false }
+    [IO.File]::Move($stage,$live,$true)
+} finally {
+    if($wasReadOnly){ (Get-Item -LiteralPath $live -Force).IsReadOnly=$true }
+}
 if((Get-FileHash -LiteralPath $live).Hash -cne $release){throw 'Stop. Promoted file does not match the approved package.'}
 'Installed the owner .NET 10 package. Original task and shortcuts unchanged.'
 Start-ScheduledTask -TaskName 'WindowsGSM' -TaskPath '\'
