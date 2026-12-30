@@ -47,6 +47,12 @@ The existing Windows logon task started the reviewed self-contained package afte
 
 One Valheim process returned under the original manager. The existing world produced a fresh roster. BepInEx initialized the ServersideQoL patcher and loaded 15 plugins with zero failures. PlayFab registered the server and issued a crossplay join code. The same 15 Unity graphics and intro-video errors appeared before and after this upgrade. No client joined as part of this check. This validates one live configuration. Other games, remote client joins and a transfer to Node GSC remain separate tests.
 
+## Follow-up candidate, pending deployment
+
+The owner-link update replaces a standalone TatLead Patreon hyperlink with the Scrufboy GitHub profile when both its destination and its label match. It preserves the upstream credits. The actual control type still needs a visual check. The offline build passed 73 checks and retained all 31 managed and 13 native resource payloads. The new package SHA-256 is `4453A77F9BCAD096C369C1CE6B4796A1F46F88718FE0E9A7FE205E1661CBFEB8`. This package has not been installed.
+
+Use `-Package10` to check this candidate. The `-Reproduce10` comparison below refers to the deployed revision before this link change. It should reject changed application bytes.
+
 ## Reproducing the deployment
 
 Run `.\Build-Scrufboy.ps1 -Reproduce10` in the owner repository. The build reconstructs the historical .NET 8 host in memory from the pinned template, without needing an old executable. It compares the rebuilt .NET 10 application DLL and single-file package with the recorded release and rechecks the running installation on disk. The post-deployment build reproduced the installed 217,032,776-byte executable byte for byte. This command never starts or stops a server.

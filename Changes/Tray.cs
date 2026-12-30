@@ -3,6 +3,9 @@ using System.ComponentModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+#if SCRUFBOY_UPGRADE
+using System.Windows.Documents;
+#endif
 using MahApps.Metro.Controls;
 using Microsoft.Win32;
 using Forms = System.Windows.Forms;
@@ -125,6 +128,56 @@ namespace WindowsGSM
                 disposed = true;
                 menu?.Dispose();
             }
+#if SCRUFBOY_UPGRADE
+            // Only a standalone promotional link in this window qualifies.
+            // Leave prose, credits, bound controls and server rows untouched.
+            private static Hyperlink FindPromotion(DependencyObject parent)
+            {
+                if (parent is ItemsControl) return null;
+                if (parent is Hyperlink link)
+                {
+                    if (link.Parent is not TextBlock block || block.Inlines.Count != 1 ||
+                        link.Inlines.Count != 1 || link.Inlines.FirstInline is not Run label ||
+                        link.Command != null || link.NavigateUri == null ||
+                        System.Windows.Data.BindingOperations.IsDataBound(link, Hyperlink.NavigateUriProperty) ||
+                        System.Windows.Data.BindingOperations.IsDataBound(label, Run.TextProperty)) return null;
+                    var text = label.Text.Trim();
+                    if (!text.Equals("TatLead", StringComparison.OrdinalIgnoreCase) &&
+                        !text.Equals("Patreon", StringComparison.OrdinalIgnoreCase)) return null;
+                    var address = link.NavigateUri.OriginalString;
+                    if (address.EndsWith("/", StringComparison.Ordinal)) address = address.Substring(0, address.Length - 1);
+                    return address.Equals("https://www.patreon.com/TatLead", StringComparison.OrdinalIgnoreCase) ||
+                        address.Equals("https://patreon.com/TatLead", StringComparison.OrdinalIgnoreCase) ? link : null;
+                }
+                foreach (var item in LogicalTreeHelper.GetChildren(parent))
+                    if (item is DependencyObject child && FindPromotion(child) is Hyperlink match) return match;
+                return null;
+            }
+            private const string OwnerProfile = "https://github.com/scrufboy";
+            private void OpenOwnerProfile(object sender, RoutedEventArgs e)
+            {
+                e.Handled = true;
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(OwnerProfile)
+                        { UseShellExecute = true })?.Dispose();
+                }
+                catch (Exception error) when (error is Win32Exception || error is InvalidOperationException)
+                { MessageBox.Show(window, OwnerProfile, "LWC Game Server Manager"); }
+            }
+            private void AttachOwnerProfile(object sender, RoutedEventArgs e)
+            {
+                window.Loaded -= AttachOwnerProfile;
+                if (disposed || FindPromotion(window) is not Hyperlink original ||
+                    original.Parent is not TextBlock block) return;
+                // Replace the action, not just its caption. The old link can
+                // have a local click handler that opens a hard-coded address.
+                var profile = new Hyperlink(new Run("Scrufboy on GitHub")) { ToolTip = OwnerProfile };
+                profile.Click += OpenOwnerProfile;
+                block.Inlines.InsertBefore(original, profile);
+                block.Inlines.Remove(original);
+            }
+#endif
             internal void Attach()
             {
                 if (window.Dispatcher.HasShutdownStarted || window.exitConfirmed || disposed || menu != null) return;
@@ -152,6 +205,10 @@ namespace WindowsGSM
                     panel.Children.Add(exit);
                 }
                 AttachServerControls();
+#if SCRUFBOY_UPGRADE
+                if (window.IsLoaded) AttachOwnerProfile(window, null);
+                else window.Loaded += AttachOwnerProfile;
+#endif
             }
         }
     }
